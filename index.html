@@ -611,7 +611,12 @@ select.modal-input{cursor:pointer;}
       <button class="bk-btn" onclick="exportClaude()">
         <div class="bk-icon">🤖</div>
         <div class="bk-title">Claude-Auswertung</div>
-        <div class="bk-sub">Text für Analyse</div>
+        <div class="bk-sub">Kurztext zum Einfügen</div>
+      </button>
+      <button class="bk-btn" onclick="exportClaudeDatei()">
+        <div class="bk-icon">📎</div>
+        <div class="bk-title">Claude-Auswertung vollständig</div>
+        <div class="bk-sub">Als Datei zum Anhängen</div>
       </button>
     </div>
   </div>
@@ -626,7 +631,7 @@ select.modal-input{cursor:pointer;}
     <div class="info-box">
       <strong>Empfehlung:</strong> Wöchentliche JSON-Vollsicherung anlegen.<br><br>
       <strong>Import:</strong> Bestehende Daten werden zusammengeführt, nicht überschrieben.<br><br>
-      <strong>Claude-Auswertung:</strong> Text kopieren → neues Gespräch mit Claude → einfügen und analysieren lassen.
+      <strong>Claude-Auswertung:</strong> Kurztext kopieren → im Chat einfügen (am Ende muss „ENDE DES EXPORTS“ stehen). Für alle Daten: „vollständig“ als Datei speichern und per Büroklammer anhängen.
     </div>
   </div>
 </section>
@@ -654,7 +659,7 @@ select.modal-input{cursor:pointer;}
 
 <script>
 // Code-Stand — bei jeder Änderung durch Claude manuell hochzählen/aktualisieren
-const BUILD_VERSION = '2026-11-19 — v66 (Neue Aktivität "Aktiver Ruhetag" für Tage mit normaler Bewegung ohne gezieltes Training — passt zwischen "Ruhetag" (fast nichts gemacht) und echten Aktivitäten. In "Aktivität heute" und "Weitere Aktivität Vortag" wählbar, wird in der Aktivitätsanalyse automatisch als eigene Kategorie ausgewertet)';
+const BUILD_VERSION = '2026-11-29 — v67 (Claude-Auswertung brach beim Einfügen mitten im Text ab, weil der Export auf über 30.000 Zeichen angewachsen war. Jetzt zwei Fassungen: Kurztext zum Einfügen (alle Auswertungen, Tagesprotokolle nur die letzten 21 Tage, ca. 13.000 Zeichen) und "vollständig" als Datei zum Anhängen. Beide enden mit "## ENDE DES EXPORTS" — fehlt die Zeile, wurde abgeschnitten. Neu im Kopf: Lesehilfe zu heute/Vortag und Datenlage (Tage ohne Eintrag, Einträge ohne Harnsäure, letzter Blutdruck, Gewicht))';
 document.getElementById('build-info').textContent = BUILD_VERSION;
 renderLastImport();
 
@@ -2395,7 +2400,7 @@ function bereinigeExportText(s) {
     .replace(/^[;\s]+|[;\s]+$/g, '');
 }
 
-function baueAnalyseExportText(gemessene) {
+function baueAnalyseExportText(gemessene, modus) {
   let t = '';
 
   t += '## Persönliche Erkenntnisse\n';
@@ -2436,7 +2441,9 @@ function baueAnalyseExportText(gemessene) {
   t += '### Trainingseffekt (Anstieg & Erholung)\n';
   const ereignisse = berechneTrainingsereignisse();
   if (ereignisse.length) {
-    ereignisse.forEach(e => { t += `- ${e.datum} (${e.aktivitaet}): ${e.baseline.toFixed(1)} → ${e.peak.toFixed(1)} mg/dl (Anstieg ${e.anstieg>=0?'+':''}${e.anstieg.toFixed(2)} mg/dl), Erholung: ${e.erholungsTage!=null ? e.erholungsTage+' Tag(e) bis ≤ Ausgangsniveau' : 'nicht ermittelbar (fehlende Folgemessung)'}\n`; });
+    const gezeigt = modus === 'kurz' ? ereignisse.slice(-EXPORT_KURZ_LISTE) : ereignisse;
+    if (gezeigt.length < ereignisse.length) t += `(nur die letzten ${gezeigt.length} von ${ereignisse.length} Ereignissen; die Ø Erholungsdauer unten gilt für alle)\n`;
+    gezeigt.forEach(e => { t += `- ${e.datum} (${e.aktivitaet}): ${e.baseline.toFixed(1)} → ${e.peak.toFixed(1)} mg/dl (Anstieg ${e.anstieg>=0?'+':''}${e.anstieg.toFixed(2)} mg/dl), Erholung: ${e.erholungsTage!=null ? e.erholungsTage+' Tag(e) bis ≤ Ausgangsniveau' : 'nicht ermittelbar (fehlende Folgemessung)'}\n`; });
     const erholt = ereignisse.filter(e=>e.erholungsTage!=null);
     if (erholt.length) t += `Ø Erholungsdauer: ${(erholt.map(e=>e.erholungsTage).reduce((a,b)=>a+b,0)/erholt.length).toFixed(1)} Tage (${erholt.length}/${ereignisse.length} Ereignisse auswertbar)\n`;
   } else { t += 'Noch keine auswertbaren Trainingsereignisse.\n'; }
@@ -2478,14 +2485,17 @@ function baueAnalyseExportText(gemessene) {
 
 // Datenquellen außerhalb der Tagesprotokolle, die für die Auswertung relevant sind: Trainingslog,
 // Entwicklung der Trainingsgewichte und Nierenwerte. Unabhängig von Harnsäure-Messwerten.
-function baueZusatzdatenExportText() {
+function baueZusatzdatenExportText(modus) {
+  const kurz = modus === 'kurz';
   let t = '';
 
   t += '## Trainingseinheiten (Trainingslog)\n';
   const tl = [...TLOG].sort((a,b)=>(a.datum+' '+(a.zeit||'')).localeCompare(b.datum+' '+(b.zeit||'')));
-  if (tl.length) {
+  const tlGezeigt = kurz ? tl.slice(-EXPORT_KURZ_LISTE) : tl;
+  if (tlGezeigt.length) {
+    if (tlGezeigt.length < tl.length) t += '(nur die letzten ' + tlGezeigt.length + ' von ' + tl.length + ' Einheiten)\n';
     t += 'Datum | Zeit | Einheit | Intensität | Harnsäure (bei Speicherung angegeben) | Gicht-Check erfüllt | Übungen\n------|------|---------|------------|---------------------------------------|---------------------|--------\n';
-    tl.forEach(x => {
+    tlGezeigt.forEach(x => {
       t += `${x.datum} | ${x.zeit||'—'} | ${x.unit ? String(x.unit).toUpperCase() : '—'} | ${x.intensitaet||'—'} | ${x.hs!=null?x.hs:'—'} | ${x.checkGesamt ? x.checkErfuellt+'/'+x.checkGesamt : '—'} | ${(x.uebungen||[]).length}\n`;
     });
   } else {
@@ -2515,9 +2525,11 @@ function baueZusatzdatenExportText() {
 
   t += '## Nierenwerte\n';
   const nl = [...NLOG].sort((a,b)=>a.datum.localeCompare(b.datum));
-  if (nl.length) {
+  const nlGezeigt = kurz ? nl.slice(-EXPORT_KURZ_NIERE) : nl;
+  if (nlGezeigt.length) {
+    if (nlGezeigt.length < nl.length) t += '(nur die letzten ' + nlGezeigt.length + ' von ' + nl.length + ' Messungen; die älteste ist vom ' + nl[0].datum + ')\n';
     t += 'Datum | Kreatinin (mg/dl) | eGFR | Notiz\n------|-------------------|------|------\n';
-    nl.forEach(x => { t += `${x.datum} | ${x.krea!=null?x.krea:'—'} | ${x.gfr!=null?x.gfr:'—'} | ${bereinigeExportText(x.notiz)||'—'}\n`; });
+    nlGezeigt.forEach(x => { t += `${x.datum} | ${x.krea!=null?x.krea:'—'} | ${x.gfr!=null?x.gfr:'—'} | ${bereinigeExportText(x.notiz)||'—'}\n`; });
   } else {
     t += 'Noch keine Nierenwerte erfasst.\n';
   }
@@ -2525,36 +2537,92 @@ function baueZusatzdatenExportText() {
   return t;
 }
 
-function exportClaude() {
-  if (!DATA.length) { showLog('Keine Daten.', false); return; }
+// ══ CLAUDE-EXPORT ══
+// Zwei Fassungen: 'kurz' zum Einfügen in einen Chat (bleibt deutlich unter ~20.000 Zeichen, denn längere
+// Texte werden beim Einfügen mitten im Wort abgeschnitten) und 'voll' mit allen Daten als Datei zum Anhängen.
+const EXPORT_KURZ_TAGE = 21;   // Tagesprotokolle in der Kurzfassung: nur die letzten N Kalendertage
+const EXPORT_KURZ_LISTE = 10;  // Trainingseffekt und Trainingslog in der Kurzfassung: nur die letzten N Einträge
+const EXPORT_KURZ_NIERE = 8;   // Nierenwerte in der Kurzfassung: nur die letzten N Messungen
+
+// Kennzahlen zur Vollständigkeit der Daten — damit jede Auswertung sofort sieht, wo Lücken sind
+function berechneDatenlage(sortiert) {
+  const kalendertage = Math.round((Date.parse(sortiert[sortiert.length-1].d) - Date.parse(sortiert[0].d)) / 86400000) + 1;
+  const mitBlutdruck = sortiert.filter(e => e.s || e.p);
+  const mitGewicht = sortiert.filter(e => e.kg != null);
+  return {
+    kalendertage,
+    ohneEintrag: kalendertage - sortiert.length,
+    ohneHs: sortiert.filter(e => e.h == null).map(e => e.d),
+    letzterBlutdruck: mitBlutdruck.length ? mitBlutdruck[mitBlutdruck.length-1].d : null,
+    gewichtAnzahl: mitGewicht.length,
+    letztesGewicht: mitGewicht.length ? mitGewicht[mitGewicht.length-1].d : null
+  };
+}
+
+function baueClaudeExport(modus) {
+  if (!DATA.length) return null;
+  const kurz = modus === 'kurz';
   // Eigene, unabhängige Sortierung — verlässt sich nicht darauf, dass DATA an anderer Stelle im Code sortiert gehalten wird
   const sortiert = [...DATA].sort((a,b)=>a.d.localeCompare(b.d));
   const gemessene = sortiert.filter(e=>e.h!=null);
   const vals = gemessene.map(e=>e.h);
+  const dl = berechneDatenlage(sortiert);
   const zusammenfassungZeile = vals.length
     ? `- Ø Harnsäure: ${(vals.reduce((a,b)=>a+b,0)/vals.length).toFixed(2)} mg/dl\n- Bestwert: ${Math.min(...vals).toFixed(1)} mg/dl\n- Im Ziel (≤6,0): ${vals.filter(v=>v<=6).length}/${vals.length} (${Math.round(vals.filter(v=>v<=6).length/vals.length*100)}%)\n- Gemessene Werte: ${vals.length}/${sortiert.length} Einträge\n`
     : `- Noch keine gemessenen Harnsäure-Werte vorhanden (nur Aktivitätseinträge)\n`;
-  let txt = `# PROJEKT SPORT & GICHT — AUSWERTUNGSDATEN\nExportiert: ${new Date().toLocaleDateString('de-DE')}\n\n`;
+
+  let txt = `# PROJEKT SPORT & GICHT — AUSWERTUNGSDATEN\nExportiert: ${new Date().toLocaleDateString('de-DE')}\n`;
+  txt += 'Fassung: ' + (kurz
+    ? 'Kurzfassung — Tagesprotokolle nur die letzten ' + EXPORT_KURZ_TAGE + ' Tage, lange Listen gekürzt. Alle Daten: Button „Claude-Auswertung vollständig“ oder die JSON-Sicherung anhängen.'
+    : 'vollständig') + '\n';
+  txt += 'Vollständigkeit: Der Export endet mit der Zeile „## ENDE DES EXPORTS“. Fehlt sie, wurde der Text beim Einfügen abgeschnitten.\n';
+  txt += 'Lesehilfe: Harnsäure wird morgens nüchtern gemessen. Spalten mit „(heute)“ beschreiben den Tag des Datums und wirken auf den Harnsäurewert des FOLGETAGS; Spalten mit „(Vortag)“ beschreiben den Vortag des Datums und wirken auf den Harnsäurewert DIESES Datums. „—“ = nicht erfasst.\n\n';
+
   txt += `## Zusammenfassung\n- Einträge: ${sortiert.length}\n- Zeitraum: ${sortiert[0].d} bis ${sortiert[sortiert.length-1].d}\n`;
+  txt += `- Kalendertage im Zeitraum: ${dl.kalendertage} · Tage ohne Eintrag: ${dl.ohneEintrag}\n`;
+  txt += `- Einträge ohne Harnsäurewert: ${dl.ohneHs.length}` + (dl.ohneHs.length && dl.ohneHs.length <= 12 ? ' (' + dl.ohneHs.join(', ') + ')' : '') + '\n';
+  txt += `- Blutdruck/Puls zuletzt erfasst am: ${dl.letzterBlutdruck || 'noch nie'}\n`;
+  txt += `- Körpergewicht: ${dl.gewichtAnzahl} Einträge` + (dl.letztesGewicht ? `, zuletzt am ${dl.letztesGewicht}` : '') + '\n';
   txt += zusammenfassungZeile + `- Medikament: Allopurinol 150 mg täglich\n\n`;
+
+  // Kurzfassung: nur die letzten N Kalendertage (ISO-Datumstexte lassen sich direkt vergleichen)
+  const grenze = new Date(Date.parse(sortiert[sortiert.length-1].d) - (EXPORT_KURZ_TAGE-1) * 86400000).toISOString().slice(0,10);
+  const tabellenZeilen = kurz ? sortiert.filter(e => e.d >= grenze) : sortiert;
+
   txt += `## Tagesprotokolle\nDatum | Harnsäure | RR | Puls | Körpergewicht | Aktivität (heute) | km heute | Höhenmeter heute | Intensität heute | Trinkmenge heute | Schlaf heute | Ernährung heute | Weitere Aktivität (Vortag) | km Vortag | Höhenmeter Vortag | Intensität Vortag | Trinkmenge Vortag | Schlaf Vortag | Ernährung Vortag | Notiz\n------|-----------|-----|------|---------------|--------------------|----------|-------------------|--------------------|--------------------|--------------|------------------|-----------------------------|-----------|--------------------|---------------------|---------------------|----------------|-------------------|------\n`;
-  sortiert.forEach(e => { txt += `${e.d} | ${e.h!=null?e.h:'—'} | ${e.s&&e.di?e.s+'/'+e.di:'—'} | ${e.p||'—'} | ${e.kg!=null?e.kg:'—'} | ${alsAktivitaetsListe(e.a).join(', ')||'—'} | ${e.km!=null?e.km:'—'} | ${e.hm!=null?e.hm:'—'} | ${e.aiH||'—'} | ${e.tmH||'—'} | ${e.slH||'—'} | ${bereinigeExportText(e.eH)||'—'} | ${e.a2||'—'} | ${e.km2!=null?e.km2:'—'} | ${e.hm2!=null?e.hm2:'—'} | ${e.ai||'—'} | ${e.tm||'—'} | ${e.sl||'—'} | ${bereinigeExportText(e.e)||'—'} | ${bereinigeExportText(e.n)||'—'}\n`; });
+  tabellenZeilen.forEach(e => { txt += `${e.d} | ${e.h!=null?e.h:'—'} | ${e.s&&e.di?e.s+'/'+e.di:'—'} | ${e.p||'—'} | ${e.kg!=null?e.kg:'—'} | ${alsAktivitaetsListe(e.a).join(', ')||'—'} | ${e.km!=null?e.km:'—'} | ${e.hm!=null?e.hm:'—'} | ${e.aiH||'—'} | ${e.tmH||'—'} | ${e.slH||'—'} | ${bereinigeExportText(e.eH)||'—'} | ${e.a2||'—'} | ${e.km2!=null?e.km2:'—'} | ${e.hm2!=null?e.hm2:'—'} | ${e.ai||'—'} | ${e.tm||'—'} | ${e.sl||'—'} | ${bereinigeExportText(e.e)||'—'} | ${bereinigeExportText(e.n)||'—'}\n`; });
   txt += `\n`;
-  if (vals.length) txt += baueAnalyseExportText(gemessene);
-  txt += baueZusatzdatenExportText();
-  txt += `## Analysefragen\n1. Welche Faktoren korrelieren mit erhöhten Harnsäurewerten?\n2. Einfluss Trinkmenge auf Folgetags-Wert?\n3. Einfluss Schlafqualität auf Folgetags-Wert?\n4. Gesamttrend?\n5. Normalisierungsdauer nach Training?`;
+  if (vals.length) txt += baueAnalyseExportText(gemessene, modus);
+  txt += baueZusatzdatenExportText(modus);
+  txt += `## Analysefragen\n1. Welche Faktoren korrelieren mit erhöhten Harnsäurewerten?\n2. Einfluss Trinkmenge auf Folgetags-Wert?\n3. Einfluss Schlafqualität auf Folgetags-Wert?\n4. Gesamttrend?\n5. Normalisierungsdauer nach Training?\n\n## ENDE DES EXPORTS\n`;
+  return txt;
+}
+
+function speichereExportDatei(txt, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([txt], { type: 'text/plain' }));
+  a.download = name; document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  showLog('Als Textdatei gespeichert (' + txt.length + ' Zeichen) — im Chat per Büroklammer anhängen.');
+}
+
+// Kurzfassung in die Zwischenablage (zum Einfügen im Chat)
+function exportClaude() {
+  const txt = baueClaudeExport('kurz');
+  if (!txt) { showLog('Keine Daten.', false); return; }
+  const alsDatei = () => speichereExportDatei(baueClaudeExport('voll'), 'auswertung-claude-vollstaendig.txt');
   const clipboardVerfuegbar = navigator.clipboard && typeof navigator.clipboard.writeText === 'function';
-  const herunterladenAlsDatei = () => {
-    const a=document.createElement('a');
-    a.href=URL.createObjectURL(new Blob([txt],{type:'text/plain'}));
-    a.download='auswertung-claude.txt'; document.body.appendChild(a); a.click(); document.body.removeChild(a);
-    showLog('Als Textdatei gespeichert.');
-  };
   if (clipboardVerfuegbar) {
-    navigator.clipboard.writeText(txt).then(()=>showLog('Text in Zwischenablage kopiert!')).catch(herunterladenAlsDatei);
+    navigator.clipboard.writeText(txt).then(()=>showLog('Kurzfassung kopiert (' + txt.length + ' Zeichen). Beim Einfügen muss am Ende „ENDE DES EXPORTS“ stehen.')).catch(alsDatei);
   } else {
-    herunterladenAlsDatei();
+    alsDatei();
   }
+}
+
+// Vollständige Fassung als Datei (zum Anhängen per Büroklammer — keine Längenbegrenzung)
+function exportClaudeDatei() {
+  const txt = baueClaudeExport('voll');
+  if (!txt) { showLog('Keine Daten.', false); return; }
+  speichereExportDatei(txt, 'auswertung-claude-vollstaendig.txt');
 }
 
 
