@@ -204,6 +204,7 @@ main{max-width:600px;margin:0 auto;padding:0 14px 16px;}
 .fs-13{font-size:13px;}
 .stat-value{font-size:15px;font-weight:800;}
 .tip-box{padding:10px;background:var(--surf2);border-radius:8px;margin-bottom:8px;font-size:13px;}
+.chip-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;}
 .erk-block{padding:12px;background:var(--surf2);border-radius:8px;margin-bottom:10px;}
 .erk-faktor{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:var(--muted);margin-bottom:8px;}
 .erk-line{font-size:13px;margin-bottom:4px;line-height:1.4;}
@@ -350,6 +351,7 @@ select.modal-input{cursor:pointer;}
 
   <!-- Protokoll-Unter-Tab -->
   <div id="vt-proto">
+    <div class="tip-box" id="verlauf-status" style="display:none"></div>
     <div class="card">
       <div class="card-title">Neuer Eintrag</div>
       <div class="form-grid">
@@ -582,6 +584,8 @@ select.modal-input{cursor:pointer;}
   <div class="build-info">📄 Code-Stand: <span id="build-info">wird geladen...</span></div>
   <div class="build-info" id="last-import-info"></div>
 
+  <div class="tip-box" id="backup-status" style="display:none"></div>
+
   <div class="card">
     <div class="card-title">Datensicherung</div>
     <div class="bk-grid">
@@ -659,7 +663,7 @@ select.modal-input{cursor:pointer;}
 
 <script>
 // Code-Stand — bei jeder Änderung durch Claude manuell hochzählen/aktualisieren
-const BUILD_VERSION = '2026-11-29 — v67 (Claude-Auswertung brach beim Einfügen mitten im Text ab, weil der Export auf über 30.000 Zeichen angewachsen war. Jetzt zwei Fassungen: Kurztext zum Einfügen (alle Auswertungen, Tagesprotokolle nur die letzten 21 Tage, ca. 13.000 Zeichen) und "vollständig" als Datei zum Anhängen. Beide enden mit "## ENDE DES EXPORTS" — fehlt die Zeile, wurde abgeschnitten. Neu im Kopf: Lesehilfe zu heute/Vortag und Datenlage (Tage ohne Eintrag, Einträge ohne Harnsäure, letzter Blutdruck, Gewicht))';
+const BUILD_VERSION = '2026-11-30 — v68 (Neu: Sicherungs-Erinnerung und Lücken-Hinweis. Tab "Sicherung" zeigt, wann zuletzt eine Vollsicherung angelegt wurde (Warnung ab 7 Tagen oder wenn noch nie, inkl. neuer Tage seither). Verlauf zeigt oben, ob heute schon eingetragen ist, welche Tage der letzten 14 ohne Eintrag sind (Antippen öffnet das Formular für genau diesen Tag) und welche Einträge keinen Harnsäurewert haben (Antippen = Bearbeiten))';
 document.getElementById('build-info').textContent = BUILD_VERSION;
 renderLastImport();
 
@@ -774,7 +778,8 @@ function showTab(id, btnId) {
   document.getElementById(id).classList.add('active');
   document.getElementById(btnId).classList.add('active');
   if (id === 's-analyse') renderAnalyse();
-  if (id === 's-sicherung') renderBkStats();
+  if (id === 's-sicherung') { renderBkStats(); renderBackupStatus(); }
+  if (id === 's-verlauf') renderVerlaufStatus();
   if (id === 's-check') renderCheckStatus(); // Datum kann sich seit dem letzten Öffnen geändert haben
 }
 
@@ -1317,6 +1322,7 @@ async function deleteEintrag(d) {
 }
 
 function renderProto() {
+  renderVerlaufStatus();
   const list = document.getElementById('proto-list');
   const sr = document.getElementById('stats-row');
   if (!DATA.length) { sr.style.display='none'; list.innerHTML='<div class="empty-state">Noch keine Einträge.</div>'; return; }
@@ -1381,6 +1387,98 @@ function vorherigerTag(d) {
   const day = String(dt.getDate()).padStart(2,'0');
   return y+'-'+m+'-'+day;
 }
+// ══ DATENLAGE IN DER APP: Sicherungs-Status und fehlende Tage ══
+const SICHERUNG_WARNUNG_TAGE = 7;    // ab so vielen Tagen ohne neue Vollsicherung gibt es eine Warnung
+const LUECKEN_FENSTER_TAGE = 14;     // so weit zurück werden fehlende Tage gesucht
+
+function lokalerTag(dt) {
+  return dt.getFullYear()+'-'+String(dt.getMonth()+1).padStart(2,'0')+'-'+String(dt.getDate()).padStart(2,'0');
+}
+function tageZwischen(vonIso, bisIso) {
+  return Math.round((Date.parse(bisIso) - Date.parse(vonIso)) / 86400000);
+}
+function holeLetzteSicherung() {
+  const s = safeParse('sg-letzte-sicherung', null);
+  return (s && typeof s.zeitpunkt === 'string' && !isNaN(Date.parse(s.zeitpunkt))) ? s.zeitpunkt : null;
+}
+// Wann wurde zuletzt per "Vollsicherung (JSON)" gesichert? `jetzt` ist nur für Tests überschreibbar.
+function berechneSicherungsStatus(jetzt) {
+  jetzt = jetzt || new Date();
+  if (!DATA.length) return { status: 'keineDaten' };
+  const z = holeLetzteSicherung();
+  if (!z) return { status: 'nie' };
+  const sicherung = new Date(z);
+  const datum = lokalerTag(sicherung);
+  const tage = Math.max(0, tageZwischen(datum, lokalerTag(jetzt)));
+  return {
+    status: tage >= SICHERUNG_WARNUNG_TAGE ? 'alt' : 'ok',
+    tage, datum,
+    uhrzeit: String(sicherung.getHours()).padStart(2,'0')+':'+String(sicherung.getMinutes()).padStart(2,'0'),
+    neueTage: DATA.filter(e => e.d > datum).length   // Tage, die seit der Sicherung dazugekommen sind
+  };
+}
+// Fehlende Tage und Einträge ohne Harnsäure in den letzten Tagen. `heute` ist nur für Tests überschreibbar.
+function berechneLuecken(heute) {
+  heute = heute || heuteLokal();
+  if (!DATA.length) return null;
+  const vorhanden = new Set(DATA.map(e => e.d));
+  const datenSortiert = [...vorhanden].sort();
+  const erstes = datenSortiert[0], letztes = datenSortiert[datenSortiert.length-1];
+  const fehlend = [];
+  let tag = vorherigerTag(heute);
+  let fensterStart = heute;
+  for (let k = 0; k < LUECKEN_FENSTER_TAGE; k++) {
+    fensterStart = tag;
+    if (tag >= erstes && !vorhanden.has(tag)) fehlend.push(tag);   // vor dem allerersten Eintrag zählt nichts als Lücke
+    tag = vorherigerTag(tag);
+  }
+  return {
+    heuteEingetragen: vorhanden.has(heute),
+    letzter: letztes,
+    tageSeitLetztem: Math.max(0, tageZwischen(letztes, heute)),
+    fehlend: fehlend.reverse(),   // älteste zuerst
+    ohneHs: DATA.filter(e => e.h == null && e.d >= fensterStart && e.d < heute).map(e => e.d).sort()
+  };
+}
+function springeZuDatum(d) {
+  const pd = document.getElementById('pd');
+  pd.value = d;
+  datumManuellGeaendert = true;   // sonst springt das Feld beim nächsten Aktualisieren wieder auf "heute"
+  if (pd.scrollIntoView) pd.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+function renderVerlaufStatus() {
+  const el = document.getElementById('verlauf-status');
+  if (!el) return;
+  const l = berechneLuecken();
+  const s = berechneSicherungsStatus();
+  if (!l) { el.style.display = 'none'; return; }
+  const chips = (liste, aktion) => '<div class="chip-row">' + liste.map(d => '<button class="btn-reset" onclick="' + aktion + '(\'' + d + '\')">' + esc(fd(d)) + '</button>').join('') + '</div>';
+  let h = '';
+  if (l.heuteEingetragen) h += '<div>✅ Für heute ist schon ein Eintrag da.</div>';
+  else h += '<div>Letzter Eintrag: ' + (l.tageSeitLetztem === 1 ? 'gestern' : 'vor ' + l.tageSeitLetztem + ' Tagen') + ' (' + esc(fd(l.letzter)) + ')</div>';
+  if (l.fehlend.length) h += '<div class="mt-4">⚠️ Ohne Eintrag in den letzten ' + LUECKEN_FENSTER_TAGE + ' Tagen: ' + l.fehlend.length + ' — antippen zum Nachtragen:</div>' + chips(l.fehlend, 'springeZuDatum');
+  else h += '<div class="mt-4">✅ Keine fehlenden Tage in den letzten ' + LUECKEN_FENSTER_TAGE + '.</div>';
+  if (l.ohneHs.length) h += '<div class="mt-4">Ohne Harnsäurewert: ' + l.ohneHs.length + ' — antippen zum Bearbeiten:</div>' + chips(l.ohneHs, 'editEintrag');
+  if (s.status === 'nie') h += '<div class="mt-4">⚠️ Noch keine Vollsicherung erstellt — deine Einträge liegen nur in diesem Browser (Tab „Sicherung“).</div>';
+  else if (s.status === 'alt') h += '<div class="mt-4">⚠️ Letzte Vollsicherung vor ' + s.tage + ' Tagen' + (s.neueTage ? ' (seitdem ' + s.neueTage + ' neue Tage)' : '') + ' — bitte neu sichern (Tab „Sicherung“).</div>';
+  el.innerHTML = h;
+  el.style.display = '';
+}
+function renderBackupStatus() {
+  const el = document.getElementById('backup-status');
+  if (!el) return;
+  const s = berechneSicherungsStatus();
+  if (s.status === 'keineDaten') { el.style.display = 'none'; return; }
+  el.style.display = '';
+  if (s.status === 'nie') el.textContent = '⚠️ Noch keine Vollsicherung erstellt — deine Einträge liegen nur in diesem Browser. Bitte jetzt eine anlegen.';
+  else {
+    const wann = s.tage === 0 ? 'heute (' + s.uhrzeit + ' Uhr)' : 'vor ' + s.tage + (s.tage === 1 ? ' Tag' : ' Tagen') + ' (' + fd(s.datum) + ')';
+    el.textContent = (s.status === 'alt' ? '⚠️ Letzte Vollsicherung: ' : '✅ Letzte Vollsicherung: ') + wann
+      + (s.neueTage ? ' · seitdem ' + s.neueTage + ' neue Tage' : '')
+      + (s.status === 'alt' ? ' — bitte eine neue anlegen.' : '');
+  }
+}
+
 // Erkennt eine tatsächlich durchgeführte Trainingseinheit (nicht den Folgetag "Trainingsnachwirkung",
 // der zwar den Teilstring "Training" enthält, aber selbst kein neuer Trainingsreiz ist).
 function istEchtesTraining(a) {
@@ -2274,6 +2372,9 @@ async function exportJSON() {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([inhalt],{type:'application/json'}));
   a.download = name; document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  safeSet('sg-letzte-sicherung', { zeitpunkt: new Date().toISOString() });
+  renderBackupStatus();
+  renderVerlaufStatus();
   showLog('Gespeichert: '+name+' ('+DATA.length+' Tagesprotokolle, '+TLOG.length+' Trainingseinträge)');
 }
 
@@ -2634,6 +2735,7 @@ document.getElementById('pd').addEventListener('change', () => { datumManuellGea
 function aktualisiereHeute() {
   document.getElementById('heute-anzeige').textContent = '📅 Heute: '+new Date().toLocaleDateString('de-DE',{weekday:'long', day:'2-digit', month:'2-digit', year:'numeric'});
   if (!datumManuellGeaendert) document.getElementById('pd').value = heuteLokal();
+  renderVerlaufStatus();
 }
 aktualisiereHeute();
 // pageshow feuert auch, wenn die Seite aus dem Browser-Zwischenspeicher (bfcache) wiederhergestellt wird
@@ -2646,6 +2748,7 @@ renderEinheit('b');
 renderProto();
 renderBkStats();
 renderCheck();
+renderBackupStatus();
 
 // ══ NAVIGATIONSLEISTE ÜBER BROWSER-EIGENER UI POSITIONIEREN ══
 // Manche mobile Browser (z.B. Brave) zeigen eine eigene Werkzeugleiste am unteren Bildschirmrand.
