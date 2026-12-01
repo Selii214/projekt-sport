@@ -156,6 +156,9 @@ main{max-width:600px;margin:0 auto;padding:0 14px 16px;}
 
 /* ── ANALYSE ── */
 .chart-wrap{width:100%;overflow-x:auto;padding:8px 0;}
+.chart-bereich{display:flex;gap:6px;margin-bottom:8px;}
+.chart-bereich .btn-reset.aktiv{border-color:var(--a);color:var(--a);}
+.chart-legende{font-size:11px;color:var(--muted);margin:8px 0;line-height:1.8;}
 .empty-state{text-align:center;padding:40px 20px;color:var(--muted);font-size:14px;}
 
 /* ── SICHERUNG ── */
@@ -663,7 +666,7 @@ select.modal-input{cursor:pointer;}
 
 <script>
 // Code-Stand — bei jeder Änderung durch Claude manuell hochzählen/aktualisieren
-const BUILD_VERSION = '2026-11-30 — v68 (Neu: Sicherungs-Erinnerung und Lücken-Hinweis. Tab "Sicherung" zeigt, wann zuletzt eine Vollsicherung angelegt wurde (Warnung ab 7 Tagen oder wenn noch nie, inkl. neuer Tage seither). Verlauf zeigt oben, ob heute schon eingetragen ist, welche Tage der letzten 14 ohne Eintrag sind (Antippen öffnet das Formular für genau diesen Tag) und welche Einträge keinen Harnsäurewert haben (Antippen = Bearbeiten))';
+const BUILD_VERSION = '2026-12-01 — v69 (Harnsäure-Verlauf in der Analyse neu: Zeitachse mit echten Tagesabständen statt gleichmäßig verteilter Messungen (Lücken sind sichtbar), Zonen grün/gelb/rot passend zu den Punktfarben, Ø-Linie der letzten 14 Tage, Trainingsmarken, Linie bricht bei Lücken über 3 Tage, Auswahl 30 Tage / 90 Tage / Alles, Antippen eines Punkts zeigt Datum, Wert, Vortag-Angaben und Aktivität. Beschriftet sind nur Tiefst-, Höchst- und letzter Wert statt aller Punkte)';
 document.getElementById('build-info').textContent = BUILD_VERSION;
 renderLastImport();
 
@@ -1665,6 +1668,153 @@ async function deleteNieren(id) {
   NLOG = NLOG.filter(x=>x.id!==id); saveNLOG(); renderNieren();
 }
 
+// ══ HARNSÄURE-VERLAUFSDIAGRAMM ══
+// Zeitproportionale Achse (Lücken sind sichtbar), Zielzonen, gleitender Durchschnitt, Trainingsmarken,
+// Zeitauswahl und Antippen eines Punktes für Details.
+let chartBereichTage = (() => { const v = safeParse('sg-chart-bereich', 90); return (v === 30 || v === 90 || v === 0) ? v : 90; })();
+let chartSerie = [];   // die aktuell gezeichneten Messungen (für das Antippen)
+
+function segmentiereNachLuecke(liste, maxLuckeTage) {
+  const segmente = []; let aktuell = [];
+  liste.forEach(p => {
+    if (aktuell.length && tageZwischen(aktuell[aktuell.length-1].d, p.d) > maxLuckeTage) { segmente.push(aktuell); aktuell = []; }
+    aktuell.push(p);
+  });
+  if (aktuell.length) segmente.push(aktuell);
+  return segmente;
+}
+
+// bereichTage: 30 / 90 = letzte N Tage bis zur letzten Messung, 0 = alles. trainingsTage: ISO-Daten der Messungen nach Training.
+function baueVerlaufChart(gemessene, bereichTage, trainingsTage) {
+  const sortiert = [...gemessene].sort((a,b)=>a.d.localeCompare(b.d));
+  if (!sortiert.length) return null;
+  const letztes = sortiert[sortiert.length-1].d;
+  const grenze = bereichTage ? new Date(Date.parse(letztes) - (bereichTage-1) * 86400000).toISOString().slice(0,10) : '';
+  const serie = bereichTage ? sortiert.filter(e => e.d >= grenze) : sortiert;
+  const W = 360, H = 230, L = 30, R = 10, T = 16, B = 30;
+  const start = Date.parse(serie[0].d);
+  const spanTage = Math.max(1, Math.round((Date.parse(serie[serie.length-1].d) - start) / 86400000));
+  const xVonT = t => serie.length === 1 ? (L + W - R) / 2 : L + (W - L - R) * ((t - start) / 86400000) / spanTage;
+  const x = d => xVonT(Date.parse(d));
+
+  const vals = serie.map(e => e.h);
+  let lo = Math.floor(Math.min(...vals) - 0.3), hi = Math.ceil(Math.max(...vals) + 0.3);
+  lo = Math.min(lo, 5); hi = Math.max(hi, 7);          // 6,0 (Ziel) und die 7er-Grenze bleiben immer sichtbar
+  const y = v => T + (H - T - B) * (hi - v) / (hi - lo);
+  const fmt = v => v.toFixed(1).replace('.', ',');
+  const farbe = v => v <= 6 ? 'var(--good)' : v <= 7 ? 'var(--warn)' : 'var(--bad)';
+
+  let s = '<svg viewBox="0 0 ' + W + ' ' + H + '" class="svg-chart" role="img" aria-label="Harnsäure-Verlauf">';
+  // Zonen (gleiche Grenzen wie die Farben der Messpunkte)
+  s += '<rect x="' + L + '" y="' + y(6) + '" width="' + (W-L-R) + '" height="' + (y(lo)-y(6)) + '" fill="var(--good)" fill-opacity="0.08"/>';
+  s += '<rect x="' + L + '" y="' + y(7) + '" width="' + (W-L-R) + '" height="' + (y(6)-y(7)) + '" fill="var(--warn)" fill-opacity="0.07"/>';
+  s += '<rect x="' + L + '" y="' + y(hi) + '" width="' + (W-L-R) + '" height="' + (y(7)-y(hi)) + '" fill="var(--bad)" fill-opacity="0.07"/>';
+  // Y-Achse
+  for (let v = lo; v <= hi; v++) {
+    s += '<line x1="' + L + '" y1="' + y(v) + '" x2="' + (W-R) + '" y2="' + y(v) + '" stroke="var(--border)" stroke-opacity="0.6" stroke-width="0.7"/>';
+    s += '<text x="' + (L-5) + '" y="' + (y(v)+3.5) + '" text-anchor="end" fill="' + (v === 6 ? 'var(--good)' : 'var(--muted)') + '" font-size="10"' + (v === 6 ? ' font-weight="700"' : '') + '>' + v + '</text>';
+  }
+  s += '<line class="ziel" x1="' + L + '" y1="' + y(6) + '" x2="' + (W-R) + '" y2="' + y(6) + '" stroke="var(--good)" stroke-width="1.3" stroke-dasharray="5 3"/>';
+  // X-Achse: Monatsanfänge bei langem Zeitraum, sonst Tage
+  const MONATE = ['Jan','Feb','Mär','Apr','Mai','Jun','Jul','Aug','Sep','Okt','Nov','Dez'];
+  const ticks = [];
+  const ende = Date.parse(serie[serie.length-1].d);
+  if (spanTage > 60) {
+    let m = new Date(start); m = new Date(Date.UTC(m.getUTCFullYear(), m.getUTCMonth() + 1, 1));
+    while (m.getTime() <= ende) { ticks.push({ t: m.getTime(), label: MONATE[m.getUTCMonth()] }); m = new Date(Date.UTC(m.getUTCFullYear(), m.getUTCMonth() + 1, 1)); }
+  } else {
+    const schritt = spanTage > 20 ? 7 : spanTage > 8 ? 3 : 1;
+    for (let k = 0; k * schritt <= spanTage; k++) {
+      const t = start + k * schritt * 86400000, dt = new Date(t);
+      ticks.push({ t, label: String(dt.getUTCDate()).padStart(2,'0') + '.' + String(dt.getUTCMonth()+1).padStart(2,'0') + '.' });
+    }
+  }
+  if (spanTage > 60 && (!ticks.length || xVonT(ticks[0].t) - L > 45)) {
+    s += '<text x="' + L + '" y="' + (H-B+13) + '" text-anchor="start" fill="var(--muted)" font-size="10">' + MONATE[new Date(start).getUTCMonth()] + '</text>';
+  }
+  ticks.forEach(k => {
+    const tx = xVonT(k.t);
+    s += '<line x1="' + tx + '" y1="' + T + '" x2="' + tx + '" y2="' + (H-B) + '" stroke="var(--border)" stroke-opacity="0.4" stroke-width="0.7"/>';
+    s += '<text x="' + tx + '" y="' + (H-B+13) + '" text-anchor="middle" fill="var(--muted)" font-size="10">' + k.label + '</text>';
+  });
+  // Messwerte als dünne Linie — nur über kurze Lücken (≤ 3 Tage) verbunden, Lücken bleiben sichtbar
+  segmentiereNachLuecke(serie, 3).forEach(seg => {
+    if (seg.length > 1) s += '<polyline class="cl-roh" points="' + seg.map(e => x(e.d).toFixed(1) + ',' + y(e.h).toFixed(1)).join(' ') + '" fill="none" stroke="var(--muted)" stroke-opacity="0.6" stroke-width="1.2" stroke-linejoin="round"/>';
+  });
+  // Gleitender Durchschnitt: Ø der Messungen der letzten 14 Tage, erst ab 3 Messungen
+  const avgPunkte = [];
+  serie.forEach(e => {
+    const fenster = sortiert.filter(q => { const t = tageZwischen(q.d, e.d); return t >= 0 && t <= 13; });
+    if (fenster.length >= 3) avgPunkte.push({ d: e.d, v: fenster.reduce((a,q) => a + q.h, 0) / fenster.length });
+  });
+  segmentiereNachLuecke(avgPunkte, 3).forEach(seg => {
+    if (seg.length > 1) s += '<polyline class="cl-avg" points="' + seg.map(p => x(p.d).toFixed(1) + ',' + y(p.v).toFixed(1)).join(' ') + '" fill="none" stroke="var(--a)" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>';
+  });
+  // Trainingsmarken am unteren Rand
+  const sichtbareTrainings = [...new Set(trainingsTage || [])].filter(d => d >= serie[0].d && d <= serie[serie.length-1].d);
+  sichtbareTrainings.forEach(d => {
+    const tx = x(d);
+    s += '<path class="ct" d="M' + tx.toFixed(1) + ',' + (H-B-1) + ' l-3.5,-6.5 l7,0 z" fill="var(--text)" fill-opacity="0.75"/>';
+  });
+  // Messpunkte, Farbe nach Zone
+  serie.forEach((e, i) => {
+    s += '<circle class="cp" id="cp-' + i + '" cx="' + x(e.d).toFixed(1) + '" cy="' + y(e.h).toFixed(1) + '" r="3.3" fill="' + farbe(e.h) + '"/>';
+  });
+  // Beschriftung nur für niedrigsten, höchsten und letzten Wert (sonst überlagern sich die Zahlen)
+  const markiert = [...new Set([vals.indexOf(Math.min(...vals)), vals.indexOf(Math.max(...vals)), serie.length - 1])];
+  markiert.forEach(i => {
+    const tx = Math.min(Math.max(x(serie[i].d), L + 12), W - R - 12);
+    s += '<text class="cw" x="' + tx.toFixed(1) + '" y="' + (y(serie[i].h) - 8).toFixed(1) + '" text-anchor="middle" fill="var(--text)" font-size="10" font-weight="700">' + fmt(serie[i].h) + '</text>';
+  });
+  // Unsichtbare, größere Tippflächen (zuletzt gezeichnet = oben)
+  serie.forEach((e, i) => {
+    s += '<circle class="ch" cx="' + x(e.d).toFixed(1) + '" cy="' + y(e.h).toFixed(1) + '" r="11" fill="transparent" onclick="zeigeChartPunkt(' + i + ')" style="cursor:pointer"/>';
+  });
+  s += '</svg>';
+
+  const punkte = serie.map(e => ({ d: e.d, h: e.h, x: x(e.d), y: y(e.h) }));
+  return { svg: s, serie, punkte, lo, hi, avgAnzahl: avgPunkte.length, trainingsMarken: sichtbareTrainings.length };
+}
+
+function renderVerlaufChart() {
+  const el = document.getElementById('aw-chart');
+  if (!el) return;
+  const gemessene = DATA.filter(e => e.h != null);
+  if (!gemessene.length) return;   // den Leerzustand setzt renderAnalyse
+  const c = baueVerlaufChart(gemessene, chartBereichTage, berechneTrainingsereignisse().map(e => e.datum));
+  chartSerie = c.serie;
+  const knopf = (t, text) => '<button class="btn-reset' + (chartBereichTage === t ? ' aktiv' : '') + '" onclick="setzeChartBereich(' + t + ')">' + text + '</button>';
+  el.innerHTML = '<div class="chart-bereich">' + knopf(30, '30 Tage') + knopf(90, '90 Tage') + knopf(0, 'Alles') + '</div>'
+    + c.svg
+    + '<div class="chart-legende"><span style="color:var(--good)">●</span> ≤ 6,0 &nbsp;<span style="color:var(--warn)">●</span> 6–7 &nbsp;<span style="color:var(--bad)">●</span> &gt; 7 &nbsp;·&nbsp; <span style="color:var(--a)">━</span> Ø der letzten 14 Tage &nbsp;·&nbsp; ▲ Messung nach Training &nbsp;·&nbsp; Lücken über 3 Tage ohne Linie</div>'
+    + '<div class="tip-box" id="chart-detail">Punkt antippen für Details.</div>';
+}
+
+function setzeChartBereich(tage) {
+  chartBereichTage = tage;
+  safeSet('sg-chart-bereich', tage);
+  renderVerlaufChart();
+}
+
+function zeigeChartPunkt(i) {
+  const e = chartSerie[i];
+  const el = document.getElementById('chart-detail');
+  if (!e || !el) return;
+  document.querySelectorAll('#aw-chart circle.cp').forEach(k => { k.removeAttribute('stroke'); k.removeAttribute('stroke-width'); });
+  const punkt = document.getElementById('cp-' + i);
+  if (punkt) { punkt.setAttribute('stroke', 'var(--text)'); punkt.setAttribute('stroke-width', '2'); }
+  const davor = [];   // wirkt auf diesen Messwert (Angaben zum Vortag)
+  if (e.a2) davor.push(esc(e.a2));
+  if (e.tm) davor.push('Trinkmenge ' + esc(e.tm));
+  if (e.sl) davor.push('Schlaf ' + esc(e.sl));
+  const heute = alsAktivitaetsListe(e.a).map(esc);
+  let h = '<strong>' + esc(fd(e.d)) + '</strong> · <span style="color:var(--' + haColor(e.h) + ');font-weight:800">' + e.h.toFixed(1).replace('.', ',') + ' mg/dl</span>';
+  if (davor.length) h += '<br>Vortag: ' + davor.join(' · ');
+  if (heute.length) h += '<br>Heute: ' + heute.join(', ');
+  if (e.kg != null) h += '<br>' + e.kg + ' kg';
+  el.innerHTML = h;
+}
+
 // ══ ANALYSE ══
 function renderAnalyse() {
   const aw = document.getElementById('aw-stats');
@@ -1702,20 +1852,7 @@ function renderAnalyse() {
     <div class="sbox"><div class="sv good">${best}</div><div class="sl">Bestwert</div></div>
     <div class="sbox"><div class="sv">${ziel}/${vals.length}</div><div class="sl">Im Ziel ≤6,0</div></div>`;
 
-  // SVG Chart — nur Einträge mit tatsächlich gemessenem Wert
-  const W=560,H=160,pad=36;
-  const mn=Math.min(...vals)-0.3, mxRoh=Math.max(...vals)+0.3;
-  const mx = (mxRoh - mn) < 0.1 ? mn + 0.1 : mxRoh; // Absicherung: verhindert Division durch (fast) Null bei identischen Werten
-  const xS=i=>(gemessene.length<2?W/2:pad+(W-2*pad)*i/(gemessene.length-1));
-  const yS=v=>H-pad-(v-mn)/(mx-mn)*(H-2*pad);
-  const pts = gemessene.map((e,i)=>xS(i)+','+yS(e.h)).join(' ');
-  chart.innerHTML = `<svg viewBox="0 0 ${W} ${H}" class="svg-chart">
-    <line x1="${pad}" y1="${yS(6)}" x2="${W-pad}" y2="${yS(6)}" stroke="var(--good)" opacity="0.25" stroke-width="1.5" stroke-dasharray="4"/>
-    <text x="${pad-2}" y="${yS(6)+4}" fill="var(--good)" font-size="9" text-anchor="end">6,0</text>
-    <polyline points="${pts}" fill="none" stroke="var(--a)" stroke-width="2.5" stroke-linejoin="round"/>
-    ${gemessene.map((e,i)=>`<circle cx="${xS(i)}" cy="${yS(e.h)}" r="5" fill="${e.h<=6?'var(--good)':e.h<=7?'var(--warn)':'var(--bad)'}"/>
-    <text x="${xS(i)}" y="${yS(e.h)-9}" text-anchor="middle" fill="var(--muted)" font-size="9">${e.h}</text>`).join('')}
-  </svg>`;
+  renderVerlaufChart();   // Diagramm: Zeitachse, Zonen, Ø-Linie, Trainingsmarken, Zeitauswahl
 
   // Faktoren — nur Einträge mit gemessenem Wert; a UND a2 fließen beide ein
   const aktFaktorStats = gruppenStatistikAktivitaet();
