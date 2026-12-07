@@ -156,6 +156,11 @@ main{max-width:600px;margin:0 auto;padding:0 14px 16px;}
 
 /* ── ANALYSE ── */
 .chart-wrap{width:100%;overflow-x:auto;padding:8px 0;}
+.strecke-zeile{font-size:13px;line-height:1.8;}
+.akt-strecke{display:flex;align-items:center;gap:8px;margin:0 0 8px 34px;}
+.akt-strecke input{width:92px;padding:7px 9px;border-radius:7px;border:1px solid var(--border);background:var(--surf2);color:var(--text);font-size:14px;font-family:var(--font);}
+.akt-strecke input:focus{outline:none;border-color:var(--a);}
+.akt-strecke span{color:var(--muted);font-size:13px;}
 .chart-bereich{display:flex;gap:6px;margin-bottom:8px;}
 .chart-bereich .btn-reset.aktiv{border-color:var(--a);color:var(--a);}
 .chart-legende{font-size:13px;color:var(--muted);margin:8px 0;line-height:1.8;}
@@ -374,9 +379,12 @@ select.modal-input{cursor:pointer;}
               <label class="akt-check-row"><input type="checkbox" value="Ruhetag" onchange="aktualisierePakSummary()"> Ruhetag</label>
               <label class="akt-check-row"><input type="checkbox" value="Aktiver Ruhetag" onchange="aktualisierePakSummary()"> Aktiver Ruhetag</label>
               <label class="akt-check-row"><input type="checkbox" value="Spaziergang" onchange="aktualisierePakSummary()"> Spaziergang</label>
+              <div class="akt-strecke hidden" id="str-spaziergang"><input type="number" id="skm-spaziergang" step="0.1" placeholder="km" aria-label="Strecke in km Spaziergang"><span>km</span><input type="number" id="shm-spaziergang" step="10" placeholder="Hm" aria-label="Höhenmeter Spaziergang"><span>Hm</span></div>
               <label class="akt-check-row"><input type="checkbox" value="Fahrradfahren" onchange="aktualisierePakSummary()"> Fahrradfahren</label>
+              <div class="akt-strecke hidden" id="str-fahrrad"><input type="number" id="skm-fahrrad" step="0.1" placeholder="km" aria-label="Strecke in km Fahrradfahren"><span>km</span><input type="number" id="shm-fahrrad" step="10" placeholder="Hm" aria-label="Höhenmeter Fahrradfahren"><span>Hm</span></div>
               <label class="akt-check-row"><input type="checkbox" value="Schwimmen" onchange="aktualisierePakSummary()"> Schwimmen</label>
               <label class="akt-check-row"><input type="checkbox" value="Wandern" onchange="aktualisierePakSummary()"> Wandern</label>
+              <div class="akt-strecke hidden" id="str-wandern"><input type="number" id="skm-wandern" step="0.1" placeholder="km" aria-label="Strecke in km Wandern"><span>km</span><input type="number" id="shm-wandern" step="10" placeholder="Hm" aria-label="Höhenmeter Wandern"><span>Hm</span></div>
               <label class="akt-check-row"><input type="checkbox" value="Gartenarbeit" onchange="aktualisierePakSummary()"> Gartenarbeit</label>
               <label class="akt-check-row"><input type="checkbox" value="Rehasport" onchange="aktualisierePakSummary()"> Rehasport</label>
               <label class="akt-check-row"><input type="checkbox" value="Training Einheit A" onchange="aktualisierePakSummary()"> Training Einheit A</label>
@@ -395,8 +403,6 @@ select.modal-input{cursor:pointer;}
             <option>Trainingsnachwirkung</option><option>Sonstiges</option>
           </select>
         </div>
-        <div class="fg hidden" id="fg-km"><label>Strecke heute (km)</label><input type="number" id="pkm" step="0.1" placeholder="8.5"></div>
-        <div class="fg hidden" id="fg-hm"><label>Höhenmeter heute (optional)</label><input type="number" id="phm" step="10" placeholder="350"></div>
         <div class="fg hidden" id="fg-km2"><label>Strecke Vortag (km)</label><input type="number" id="pkm2" step="0.1" placeholder="8.5"></div>
         <div class="fg hidden" id="fg-hm2"><label>Höhenmeter Vortag (optional)</label><input type="number" id="phm2" step="10" placeholder="350"></div>
         <div class="fg-full hidden warn-strip" id="aktivitaet-warnhinweis">⚠️ Ist das dieselbe Aktivität — z.B. eine Wanderung, die du nur beim falschen Feld eingetragen hast? Dann bitte nur <strong>einmal</strong> erfassen (heute <em>oder</em> Vortag), sonst zählt sie doppelt in der Statistik. Waren es zwei echte, unterschiedliche Male (z.B. gestern UND heute gewandert), ist die Doppel-Auswahl genau richtig.</div>
@@ -669,7 +675,7 @@ select.modal-input{cursor:pointer;}
 
 <script>
 // Code-Stand — bei jeder Änderung durch Claude manuell hochzählen/aktualisieren
-const BUILD_VERSION = '2026-12-01 — v70 (Harnsäure-Farben: rot jetzt ab 6,8 mg/dl (Sättigungsgrenze, ab der Harnsäure-Kristalle ausfallen können), gelb 6,1–6,7, grün ≤ 6,0 — einheitlich im Diagramm, in den Listen und in der Auswertung, zentral als HS_ZIEL/HS_SAETTIGUNG. Diagramm: größere Schrift (Achsen 13, Datum 12, Werte 13), größere Punkte und Linien, gestrichelte Grenzlinie bei 6,8, Datumsbeschriftung überlappt auch bei mehrjährigen Zeiträumen nie)';
+const BUILD_VERSION = '2026-12-02 — v71 (Strecken je Aktivität: Bei Mehrfachauswahl hat jede Strecken-Aktivität (Wandern, Fahrradfahren, neu auch Spaziergang) direkt unter dem Haken ihre eigenen Felder für km und Höhenmeter — jede Strecke ist eindeutig zugeordnet. Anzeige im Verlauf, CSV (eigene Spalten je Aktivität) und Claude-Export zeigen die Strecke bei ihrer Aktivität; die Ausdauer-Statistik schlüsselt je Aktivität auf. Alte Einträge bleiben gültig und werden automatisch richtig zugeordnet, nichts an gespeicherten Daten wird verändert)';
 document.getElementById('build-info').textContent = BUILD_VERSION;
 renderLastImport();
 
@@ -1194,11 +1200,11 @@ function haColor(v) { return v<=HS_ZIEL?'good':v<HS_SAETTIGUNG?'warn':'bad'; }
 // Aufklappbares Mehrfachauswahl-Feld für "Aktivität heute" — liest/setzt die Checkboxen und
 // hält den zugeklappten Zusammenfassungstext (summary) aktuell.
 function holeAktivitaetAuswahl() {
-  return [...document.querySelectorAll('#pak-checks input:checked')].map(c => c.value);
+  return [...document.querySelectorAll('#pak-checks input[type="checkbox"]:checked')].map(c => c.value);
 }
 function setzeAktivitaetAuswahl(werte) {
   const liste = alsAktivitaetsListe(werte);
-  document.querySelectorAll('#pak-checks input').forEach(c => { c.checked = liste.includes(c.value); });
+  document.querySelectorAll('#pak-checks input[type="checkbox"]').forEach(c => { c.checked = liste.includes(c.value); });
   document.getElementById('pak-details').open = false;
   aktualisierePakSummary();
 }
@@ -1216,17 +1222,31 @@ function alsAktivitaetsListe(a) {
   if (!a) return [];
   return Array.isArray(a) ? a : [a];
 }
+// Zeigt die Strecken-Felder direkt unter jeder angehakten Strecken-Aktivität (heute) bzw. bei der Vortag-Aktivität
 function toggleKmFeld() {
-  const KM_AKTIVITAETEN = ['Wandern', 'Fahrradfahren'];
-  const heuteKmAktiv = holeAktivitaetAuswahl().some(a => KM_AKTIVITAETEN.includes(a));
-  const vortagKmAktiv = KM_AKTIVITAETEN.includes(document.getElementById('pak2').value);
-  document.getElementById('fg-km').classList.toggle('hidden', !heuteKmAktiv);
-  document.getElementById('fg-hm').classList.toggle('hidden', !heuteKmAktiv);
-  if (!heuteKmAktiv) { document.getElementById('pkm').value = ''; document.getElementById('phm').value = ''; }
+  const gewaehlt = holeAktivitaetAuswahl();
+  STRECKEN_AKTIVITAETEN.forEach(a => {
+    const aktiv = gewaehlt.includes(a.name);
+    document.getElementById('str-' + a.id).classList.toggle('hidden', !aktiv);
+    if (!aktiv) { document.getElementById('skm-' + a.id).value = ''; document.getElementById('shm-' + a.id).value = ''; }
+  });
+  const vortagKmAktiv = istStreckenAktivitaet(document.getElementById('pak2').value);
   document.getElementById('fg-km2').classList.toggle('hidden', !vortagKmAktiv);
   document.getElementById('fg-hm2').classList.toggle('hidden', !vortagKmAktiv);
   if (!vortagKmAktiv) { document.getElementById('pkm2').value = ''; document.getElementById('phm2').value = ''; }
   pruefeAktivitaetUeberschneidung();
+}
+// Liest die Strecken aller angehakten Strecken-Aktivitäten aus dem Formular: { Wandern: {km, hm}, ... } oder null
+function leseStreckenAusFormular() {
+  const r = {};
+  holeAktivitaetAuswahl().forEach(name => {
+    const a = STRECKEN_AKTIVITAETEN.find(x => x.name === name);
+    if (!a) return;
+    const k = document.getElementById('skm-' + a.id).value, h = document.getElementById('shm-' + a.id).value;
+    const s = normalisiereStrecke(k ? parseFloat(k.replace(',', '.')) : null, h ? parseInt(h) : null);
+    if (s) r[name] = s;
+  });
+  return Object.keys(r).length ? r : null;
 }
 // Warnt, wenn dieselbe Aktivität (z.B. "Wandern") sowohl bei "heute" als auch bei "Vortag"
 // ausgewählt ist — das ist entweder beabsichtigt (zwei echte, unterschiedliche Male) oder ein
@@ -1256,8 +1276,7 @@ async function saveEintrag() {
     a2: document.getElementById('pak2').value || '',
     ai: document.getElementById('pai').value || '',
     aiH: document.getElementById('paiH').value || '',
-    km: document.getElementById('pkm').value ? parseFloat(document.getElementById('pkm').value.replace(',','.')) : null,
-    hm: document.getElementById('phm').value ? parseInt(document.getElementById('phm').value) : null,
+    strecken: leseStreckenAusFormular(),
     km2: document.getElementById('pkm2').value ? parseFloat(document.getElementById('pkm2').value.replace(',','.')) : null,
     hm2: document.getElementById('phm2').value ? parseInt(document.getElementById('phm2').value) : null,
     tm: document.getElementById('ptm').value || '',
@@ -1284,8 +1303,6 @@ async function saveEintrag() {
   ['ph','ps','pdi','pp','pkg','pe','peH','pn'].forEach(id=>document.getElementById(id).value='');
   ['pak2','pai','paiH','ptm','ptmH','psl','pslH'].forEach(id=>document.getElementById(id).value='');
   setzeAktivitaetAuswahl([]);
-  document.getElementById('pkm').value = '';
-  document.getElementById('phm').value = '';
   document.getElementById('pkm2').value = '';
   document.getElementById('phm2').value = '';
   toggleKmFeld();
@@ -1309,8 +1326,12 @@ function editEintrag(d) {
   document.getElementById('pak2').value = e.a2||'';
   document.getElementById('pai').value = e.ai||'';
   document.getElementById('paiH').value = e.aiH||'';
-  document.getElementById('pkm').value = e.km!=null ? e.km : '';
-  document.getElementById('phm').value = e.hm!=null ? e.hm : '';
+  const st = streckenHeute(e);
+  STRECKEN_AKTIVITAETEN.forEach(a => {
+    document.getElementById('skm-' + a.id).value = st[a.name] && st[a.name].km != null ? st[a.name].km : '';
+    document.getElementById('shm-' + a.id).value = st[a.name] && st[a.name].hm != null ? st[a.name].hm : '';
+  });
+  if (st[STRECKE_OHNE_ZUORDNUNG]) modalAlert('Dieser Eintrag hat eine Strecke (' + formatStrecke(st[STRECKE_OHNE_ZUORDNUNG]) + ') ohne passende Aktivität. Hake die zugehörige Aktivität an und trage die Strecke dort ein, sonst geht sie beim Speichern verloren.', 'Strecke ohne Aktivität');
   document.getElementById('pkm2').value = e.km2!=null ? e.km2 : '';
   document.getElementById('phm2').value = e.hm2!=null ? e.hm2 : '';
   toggleKmFeld();
@@ -1363,8 +1384,8 @@ function renderProto() {
         ${e.s&&e.di?`<span class="vmeta">🫀 ${esc(e.s)}/${esc(e.di)}</span>`:''}
         ${e.p?`<span class="vmeta">💓 ${esc(e.p)} bpm</span>`:''}
         ${e.kg!=null?`<span class="vmeta">⚖️ ${e.kg} kg</span>`:''}
-        ${alsAktivitaetsListe(e.a).length?`<span class="vmeta">🏃 ${esc(alsAktivitaetsListe(e.a).join(', '))} (heute)${e.km!=null?' ('+e.km+' km'+(e.hm!=null?' / '+e.hm+' Hm':'')+')':''}${e.aiH?' — '+esc(e.aiH):''}</span>`:''}
-        ${e.a2?`<span class="vmeta">➕ ${esc(e.a2)} (Vortag)${e.km2!=null?' ('+e.km2+' km'+(e.hm2!=null?' / '+e.hm2+' Hm':'')+')':''}${e.ai?' — '+esc(e.ai):''}</span>`:''}
+        ${alsAktivitaetsListe(e.a).length?`<span class="vmeta">🏃 ${esc(aktivitaetenMitStrecken(e.a, streckenHeute(e)))} (heute)${e.aiH?' — '+esc(e.aiH):''}</span>`:''}
+        ${e.a2?`<span class="vmeta">➕ ${esc(aktivitaetenMitStrecken([e.a2], streckenVortag(e)))} (Vortag)${e.ai?' — '+esc(e.ai):''}</span>`:''}
         ${e.tmH?`<span class="vmeta">💧 ${esc(e.tmH)} (heute)</span>`:''}
         ${e.tm?`<span class="vmeta">💧 ${esc(e.tm)} (Vortag)</span>`:''}
         ${e.slH?`<span class="vmeta">😴 ${esc(e.slH)} (heute)</span>`:''}
@@ -2081,6 +2102,60 @@ function renderAktivitaetsanalyse(gemessene, gesamtAvg) {
   el.innerHTML = html || '<div class="empty-state">Keine Aktivitätsdaten.</div>';
 }
 
+// ══ STRECKEN (km / Höhenmeter) JE AKTIVITÄT ══
+// Bei Mehrfachauswahl der Aktivitäten hat jede Strecken-Aktivität ihre eigenen Felder, damit jede Strecke eindeutig
+// zugeordnet ist. Neues Format: e.strecken = { Wandern: {km, hm}, Fahrradfahren: {km, hm} }.
+// Altbestand (vor der Umstellung gespeichert): einzelne Felder km/hm (heute) und km2/hm2 (Vortag) — beide werden gelesen.
+const STRECKEN_AKTIVITAETEN = [
+  { name: 'Wandern', id: 'wandern' },
+  { name: 'Fahrradfahren', id: 'fahrrad' },
+  { name: 'Spaziergang', id: 'spaziergang' }
+];
+const STRECKE_OHNE_ZUORDNUNG = 'Strecke';   // Altbestand mit km/hm, aber ohne passende Aktivität
+function istStreckenAktivitaet(name) { return STRECKEN_AKTIVITAETEN.some(a => a.name === name); }
+function normalisiereStrecke(km, hm) {
+  const k = (km != null && km !== '' && !isNaN(km)) ? Number(km) : null;
+  const h = (hm != null && hm !== '' && !isNaN(hm)) ? Number(hm) : null;
+  return (k == null && h == null) ? null : { km: k, hm: h };
+}
+// Strecken des Tages je Aktivität (Aktivität "heute")
+function streckenHeute(e) {
+  if (e.strecken && typeof e.strecken === 'object') {
+    const r = {};
+    Object.keys(e.strecken).forEach(name => {
+      const s = e.strecken[name] && normalisiereStrecke(e.strecken[name].km, e.strecken[name].hm);
+      if (s) r[name] = s;
+    });
+    return r;
+  }
+  const s = normalisiereStrecke(e.km, e.hm);
+  if (!s) return {};
+  const akt = alsAktivitaetsListe(e.a).find(istStreckenAktivitaet);   // Altbestand: der ersten Strecken-Aktivität zuordnen
+  return { [akt || STRECKE_OHNE_ZUORDNUNG]: s };
+}
+// Strecke zur "Weiteren Aktivität Vortag" (dort gibt es nur eine Aktivität)
+function streckenVortag(e) {
+  const s = normalisiereStrecke(e.km2, e.hm2);
+  if (!s) return {};
+  return { [istStreckenAktivitaet(e.a2) ? e.a2 : STRECKE_OHNE_ZUORDNUNG]: s };
+}
+function formatStrecke(s) {
+  const teile = [];
+  if (s.km != null) teile.push(s.km + ' km');
+  if (s.hm != null) teile.push(s.hm + ' Hm');
+  return teile.join(' / ');
+}
+function streckenAlsText(map) {
+  return Object.keys(map).map(n => (n === STRECKE_OHNE_ZUORDNUNG ? 'Strecke' : n) + ' ' + formatStrecke(map[n])).join('; ');
+}
+// "Wandern (7,2 km / 120 Hm), Training Einheit B" — Strecke direkt bei der zugehörigen Aktivität
+function aktivitaetenMitStrecken(aktivitaeten, strecken) {
+  const liste = alsAktivitaetsListe(aktivitaeten);
+  const teile = liste.map(n => strecken[n] ? n + ' (' + formatStrecke(strecken[n]) + ')' : n);
+  Object.keys(strecken).filter(n => !liste.includes(n)).forEach(n => teile.push((n === STRECKE_OHNE_ZUORDNUNG ? 'Strecke' : n) + ' (' + formatStrecke(strecken[n]) + ')'));
+  return teile.join(', ');
+}
+
 // ══ AKTIVE AUSDAUER-STATISTIK ══
 // Nutzt ALLE DATA-Einträge mit km-Angabe, nicht nur 'gemessene' — eine Wanderung ist auch
 // relevant, wenn an dem Tag zufällig keine Harnsäure gemessen wurde.
@@ -2088,22 +2163,26 @@ function renderAktivitaetsanalyse(gemessene, gesamtAvg) {
 // unterschiedlichen Tagen (z.B. gestern UND heute gewandert) — beide zählen daher separat.
 function berechneAusdauerStatistik() {
   const touren = [];
-  DATA.forEach(e => {
-    if (e.km != null) touren.push({ km: e.km, hm: e.hm });
-    if (e.km2 != null) touren.push({ km: e.km2, hm: e.hm2 });
-  });
+  const sammle = map => Object.keys(map).forEach(name => { if (map[name].km != null) touren.push({ akt: name, km: map[name].km, hm: map[name].hm }); });
+  DATA.forEach(e => { sammle(streckenHeute(e)); sammle(streckenVortag(e)); });
   const gesamtKm = touren.reduce((a,t)=>a+t.km, 0);
   const anzahl = touren.length;
   const hmTouren = touren.filter(t => t.hm != null);
   const gesamtHm = hmTouren.reduce((a,t)=>a+t.hm, 0);
-  return { anzahl, gesamtKm, oKm: anzahl ? gesamtKm/anzahl : 0, gesamtHm, anzahlHm: hmTouren.length, oHm: hmTouren.length ? gesamtHm/hmTouren.length : 0 };
+  const proAktivitaet = {};
+  touren.forEach(t => {
+    const p = proAktivitaet[t.akt] = proAktivitaet[t.akt] || { anzahl: 0, gesamtKm: 0, gesamtHm: 0, anzahlHm: 0 };
+    p.anzahl++; p.gesamtKm += t.km;
+    if (t.hm != null) { p.gesamtHm += t.hm; p.anzahlHm++; }
+  });
+  return { anzahl, gesamtKm, oKm: anzahl ? gesamtKm/anzahl : 0, gesamtHm, anzahlHm: hmTouren.length, oHm: hmTouren.length ? gesamtHm/hmTouren.length : 0, proAktivitaet };
 }
 
 function renderAusdauerStatistik() {
   const el = document.getElementById('aw-ausdauer');
   if (!el) return;
   const s = berechneAusdauerStatistik();
-  if (!s.anzahl) { el.innerHTML = '<div class="empty-state">Noch keine km-Angaben vorhanden (bei „Wandern" erfassbar).</div>'; return; }
+  if (!s.anzahl) { el.innerHTML = '<div class="empty-state">Noch keine km-Angaben vorhanden (bei Wandern, Fahrradfahren und Spaziergang erfassbar).</div>'; return; }
   el.innerHTML = `
     <div class="stats-row">
       <div class="sbox"><div class="sv">${s.anzahl}</div><div class="sl">Touren</div></div>
@@ -2116,7 +2195,18 @@ function renderAusdauerStatistik() {
       <div class="sbox"><div class="sv">${Math.round(s.oHm)}</div><div class="sl">Ø Hm/Tour</div></div>
       <div class="sbox"><div class="sv">${s.anzahlHm}/${s.anzahl}</div><div class="sl">Touren mit Hm-Angabe</div></div>
     </div>` : '<div class="fs-11-muted mt-4">Noch keine Höhenmeter erfasst.</div>'}
+    ${jeAktivitaetHtml(s)}
   `;
+}
+// Aufschlüsselung je Aktivität (nur sinnvoll, wenn mehr als eine Aktivität Strecken hat)
+function jeAktivitaetHtml(s) {
+  const namen = Object.keys(s.proAktivitaet).sort((a,b) => s.proAktivitaet[b].gesamtKm - s.proAktivitaet[a].gesamtKm);
+  if (namen.length < 2) return '';
+  return '<div class="mt-4">' + namen.map(n => {
+    const p = s.proAktivitaet[n];
+    return '<div class="strecke-zeile"><strong>' + esc(n === STRECKE_OHNE_ZUORDNUNG ? 'Ohne Zuordnung' : n) + ':</strong> ' + p.anzahl + (p.anzahl === 1 ? ' Tour' : ' Touren')
+      + ' · ' + p.gesamtKm.toFixed(1) + ' km · Ø ' + (p.gesamtKm / p.anzahl).toFixed(1) + ' km' + (p.anzahlHm ? ' · ' + p.gesamtHm + ' Hm' : '') + '</div>';
+  }).join('') + '</div>';
 }
 
 // ══ KÖRPERGEWICHT-TREND ══
@@ -2632,9 +2722,17 @@ function importJSON(input) {
 
 async function exportCSV() {
   if (!DATA.length) { showLog('Keine Daten.', false); return; }
-  const h = 'Datum;Harnsäure;RR sys;RR dia;Puls;Körpergewicht;Aktivität (heute);km heute;Höhenmeter heute;Intensität heute;Trinkmenge heute;Schlaf heute;Ernährung heute;Weitere Aktivität (Vortag);km Vortag;Höhenmeter Vortag;Intensität Vortag;Trinkmenge Vortag;Schlaf Vortag;Ernährung Vortag;Notiz\n';
+  const streckenKopf = STRECKEN_AKTIVITAETEN.map(a => 'km '+a.name+';Hm '+a.name).join(';') + ';km ohne Zuordnung;Hm ohne Zuordnung';
+  const h = 'Datum;Harnsäure;RR sys;RR dia;Puls;Körpergewicht;Aktivität (heute);' + streckenKopf + ';Intensität heute;Trinkmenge heute;Schlaf heute;Ernährung heute;Weitere Aktivität (Vortag);km Vortag;Höhenmeter Vortag;Intensität Vortag;Trinkmenge Vortag;Schlaf Vortag;Ernährung Vortag;Notiz\n';
   const dez = v => v==null ? '' : (typeof v==='number' ? String(v).replace('.',',') : v);
-  const rows = DATA.map(e=>[e.d,dez(e.h),e.s||'',e.di||'',e.p||'',dez(e.kg),alsAktivitaetsListe(e.a).join(', '),dez(e.km),dez(e.hm),e.aiH||'',e.tmH||'',e.slH||'',e.eH||'',e.a2||'',dez(e.km2),dez(e.hm2),e.ai||'',e.tm||'',e.sl||'',e.e||'',e.n||''].map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(';')).join('\n');
+  const rows = DATA.map(e => {
+    const sh = streckenHeute(e), sv = streckenVortag(e), vorKey = Object.keys(sv)[0], vor = vorKey ? sv[vorKey] : {};
+    const z = n => sh[n] || {};
+    const strecken = [].concat(...STRECKEN_AKTIVITAETEN.map(a => [dez(z(a.name).km), dez(z(a.name).hm)])).concat([dez(z(STRECKE_OHNE_ZUORDNUNG).km), dez(z(STRECKE_OHNE_ZUORDNUNG).hm)]);
+    return [e.d,dez(e.h),e.s||'',e.di||'',e.p||'',dez(e.kg),alsAktivitaetsListe(e.a).join(', ')]
+      .concat(strecken, [e.aiH||'',e.tmH||'',e.slH||'',e.eH||'',e.a2||'',dez(vor.km),dez(vor.hm),e.ai||'',e.tm||'',e.sl||'',e.e||'',e.n||''])
+      .map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(';');
+  }).join('\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob(['\uFEFF'+h+rows],{type:'text/csv;charset=utf-8'}));
   a.download = 'sport-gicht-'+heuteLokal()+'.csv';
@@ -2679,6 +2777,8 @@ function baueAnalyseExportText(gemessene, modus) {
   if (ausd.anzahl) {
     t += `Touren: ${ausd.anzahl} · Gesamt km: ${ausd.gesamtKm.toFixed(1)} · Ø km/Tour: ${ausd.oKm.toFixed(1)}`;
     t += ausd.anzahlHm ? ` · Gesamt Höhenmeter: ${ausd.gesamtHm} (${ausd.anzahlHm}/${ausd.anzahl} Touren mit Hm-Angabe)\n\n` : ' · Noch keine Höhenmeter erfasst.\n\n';
+    const jeAkt = Object.keys(ausd.proAktivitaet);
+    if (jeAkt.length > 1) t += 'Je Aktivität: ' + jeAkt.map(n => { const p = ausd.proAktivitaet[n]; return (n === STRECKE_OHNE_ZUORDNUNG ? 'ohne Zuordnung' : n) + ' ' + p.anzahl + (p.anzahl === 1 ? ' Tour' : ' Touren') + '/' + p.gesamtKm.toFixed(1) + ' km' + (p.anzahlHm ? '/' + p.gesamtHm + ' Hm' : ''); }).join('; ') + '\n\n';
   } else {
     t += 'Noch keine km-Angaben vorhanden.\n\n';
   }
@@ -2839,7 +2939,7 @@ function baueClaudeExport(modus) {
     ? 'Kurzfassung — Tagesprotokolle nur die letzten ' + EXPORT_KURZ_TAGE + ' Tage, lange Listen gekürzt. Alle Daten: Button „Claude-Auswertung vollständig“ oder die JSON-Sicherung anhängen.'
     : 'vollständig') + '\n';
   txt += 'Vollständigkeit: Der Export endet mit der Zeile „## ENDE DES EXPORTS“. Fehlt sie, wurde der Text beim Einfügen abgeschnitten.\n';
-  txt += 'Lesehilfe: Harnsäure wird morgens nüchtern gemessen. Spalten mit „(heute)“ beschreiben den Tag des Datums und wirken auf den Harnsäurewert des FOLGETAGS; Spalten mit „(Vortag)“ beschreiben den Vortag des Datums und wirken auf den Harnsäurewert DIESES Datums. „—“ = nicht erfasst.\n\n';
+  txt += 'Lesehilfe: Harnsäure wird morgens nüchtern gemessen. Spalten mit „heute“ beschreiben den Tag des Datums und wirken auf den Harnsäurewert des FOLGETAGS; Spalten mit „Vortag“ beschreiben den Vortag des Datums und wirken auf den Harnsäurewert DIESES Datums. „—“ = nicht erfasst.\n\n';
 
   txt += `## Zusammenfassung\n- Einträge: ${sortiert.length}\n- Zeitraum: ${sortiert[0].d} bis ${sortiert[sortiert.length-1].d}\n`;
   txt += `- Kalendertage im Zeitraum: ${dl.kalendertage} · Tage ohne Eintrag: ${dl.ohneEintrag}\n`;
@@ -2852,8 +2952,9 @@ function baueClaudeExport(modus) {
   const grenze = new Date(Date.parse(sortiert[sortiert.length-1].d) - (EXPORT_KURZ_TAGE-1) * 86400000).toISOString().slice(0,10);
   const tabellenZeilen = kurz ? sortiert.filter(e => e.d >= grenze) : sortiert;
 
-  txt += `## Tagesprotokolle\nDatum | Harnsäure | RR | Puls | Körpergewicht | Aktivität (heute) | km heute | Höhenmeter heute | Intensität heute | Trinkmenge heute | Schlaf heute | Ernährung heute | Weitere Aktivität (Vortag) | km Vortag | Höhenmeter Vortag | Intensität Vortag | Trinkmenge Vortag | Schlaf Vortag | Ernährung Vortag | Notiz\n------|-----------|-----|------|---------------|--------------------|----------|-------------------|--------------------|--------------------|--------------|------------------|-----------------------------|-----------|--------------------|---------------------|---------------------|----------------|-------------------|------\n`;
-  tabellenZeilen.forEach(e => { txt += `${e.d} | ${e.h!=null?e.h:'—'} | ${e.s&&e.di?e.s+'/'+e.di:'—'} | ${e.p||'—'} | ${e.kg!=null?e.kg:'—'} | ${alsAktivitaetsListe(e.a).join(', ')||'—'} | ${e.km!=null?e.km:'—'} | ${e.hm!=null?e.hm:'—'} | ${e.aiH||'—'} | ${e.tmH||'—'} | ${e.slH||'—'} | ${bereinigeExportText(e.eH)||'—'} | ${e.a2||'—'} | ${e.km2!=null?e.km2:'—'} | ${e.hm2!=null?e.hm2:'—'} | ${e.ai||'—'} | ${e.tm||'—'} | ${e.sl||'—'} | ${bereinigeExportText(e.e)||'—'} | ${bereinigeExportText(e.n)||'—'}\n`; });
+  const kopf = ['Datum','Harnsäure','RR','Puls','Körpergewicht','Aktivität (heute)','Strecken heute','Intensität heute','Trinkmenge heute','Schlaf heute','Ernährung heute','Weitere Aktivität (Vortag)','Strecke Vortag','Intensität Vortag','Trinkmenge Vortag','Schlaf Vortag','Ernährung Vortag','Notiz'];
+  txt += '## Tagesprotokolle\n' + kopf.join(' | ') + '\n' + kopf.map(k => '-'.repeat(Math.max(3, k.length))).join(' | ') + '\n';
+  tabellenZeilen.forEach(e => { txt += `${e.d} | ${e.h!=null?e.h:'—'} | ${e.s&&e.di?e.s+'/'+e.di:'—'} | ${e.p||'—'} | ${e.kg!=null?e.kg:'—'} | ${alsAktivitaetsListe(e.a).join(', ')||'—'} | ${streckenAlsText(streckenHeute(e))||'—'} | ${e.aiH||'—'} | ${e.tmH||'—'} | ${e.slH||'—'} | ${bereinigeExportText(e.eH)||'—'} | ${e.a2||'—'} | ${streckenAlsText(streckenVortag(e))||'—'} | ${e.ai||'—'} | ${e.tm||'—'} | ${e.sl||'—'} | ${bereinigeExportText(e.e)||'—'} | ${bereinigeExportText(e.n)||'—'}\n`; });
   txt += `\n`;
   if (vals.length) txt += baueAnalyseExportText(gemessene, modus);
   txt += baueZusatzdatenExportText(modus);
