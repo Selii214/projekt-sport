@@ -157,6 +157,16 @@ main{max-width:600px;margin:0 auto;padding:0 14px 16px;}
 /* ── ANALYSE ── */
 .chart-wrap{width:100%;overflow-x:auto;padding:8px 0;}
 .strecke-zeile{font-size:13px;line-height:1.8;}
+.luecken summary{cursor:pointer;color:var(--muted);}
+.btn-reset.aktiv{border-color:var(--a);color:var(--a);}
+.verlauf-leiste{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;}
+.verlauf-mehr{text-align:center;margin:12px 0;color:var(--muted);font-size:13px;line-height:2;}
+.vrow-kompakt{padding:8px 12px;}
+.vrow-kompakt summary{display:flex;align-items:baseline;gap:8px;cursor:pointer;list-style:none;font-size:13px;}
+.vrow-kompakt summary::-webkit-details-marker{display:none;}
+.vrow-kompakt .vkurz{font-size:11px;color:var(--muted);white-space:nowrap;}
+.vrow-kompakt .vzus{flex:1;min-width:0;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.vrow-kompakt[open] summary{margin-bottom:8px;}
 .akt-strecke{display:flex;align-items:center;gap:8px;margin:0 0 8px 34px;}
 .akt-strecke input{width:92px;padding:7px 9px;border-radius:7px;border:1px solid var(--border);background:var(--surf2);color:var(--text);font-size:14px;font-family:var(--font);}
 .akt-strecke input:focus{outline:none;border-color:var(--a);}
@@ -675,7 +685,7 @@ select.modal-input{cursor:pointer;}
 
 <script>
 // Code-Stand — bei jeder Änderung durch Claude manuell hochzählen/aktualisieren
-const BUILD_VERSION = '2026-12-02 — v71 (Strecken je Aktivität: Bei Mehrfachauswahl hat jede Strecken-Aktivität (Wandern, Fahrradfahren, neu auch Spaziergang) direkt unter dem Haken ihre eigenen Felder für km und Höhenmeter — jede Strecke ist eindeutig zugeordnet. Anzeige im Verlauf, CSV (eigene Spalten je Aktivität) und Claude-Export zeigen die Strecke bei ihrer Aktivität; die Ausdauer-Statistik schlüsselt je Aktivität auf. Alte Einträge bleiben gültig und werden automatisch richtig zugeordnet, nichts an gespeicherten Daten wird verändert)';
+const BUILD_VERSION = '2026-12-03 — v72 (Verlauf: Die Liste zeigt die neuesten 30 Einträge mit "30 weitere anzeigen" und Zähler; Umschalter "Alle / Nur mit Messung" (wird gespeichert); Einträge ohne Harnsäure-Messung erscheinen als kompakte Zeile mit Aktivitäten und lassen sich antippen zum Aufklappen. Hinweisfeld: kein Hinweis mehr auf fehlende Harnsäure-Werte, stattdessen neutral "Letzte Messung: vor N Tagen"; fehlende Tage nur eingeklappt auf Wunsch. Claude-Export: erklärt ausdrücklich, dass nicht täglich gemessen wird und das keine Datenlücke ist)';
 document.getElementById('build-info').textContent = BUILD_VERSION;
 renderLastImport();
 
@@ -1351,6 +1361,79 @@ async function deleteEintrag(d) {
   DATA = DATA.filter(e=>e.d!==d); saveData(); renderProto();
 }
 
+// ══ VERLAUFSLISTE: seitenweise, filterbar, Einträge ohne Messung kompakt ══
+const VERLAUF_SEITE = 30;
+let verlaufAnzahl = VERLAUF_SEITE;   // so viele Einträge sind gerade sichtbar
+let verlaufFilter = safeParse('sg-verlauf-filter', 'alle') === 'messung' ? 'messung' : 'alle';
+
+function verlaufMetaHtml(e) {
+  return `
+        ${e.s&&e.di?`<span class="vmeta">🫀 ${esc(e.s)}/${esc(e.di)}</span>`:''}
+        ${e.p?`<span class="vmeta">💓 ${esc(e.p)} bpm</span>`:''}
+        ${e.kg!=null?`<span class="vmeta">⚖️ ${e.kg} kg</span>`:''}
+        ${alsAktivitaetsListe(e.a).length?`<span class="vmeta">🏃 ${esc(aktivitaetenMitStrecken(e.a, streckenHeute(e)))} (heute)${e.aiH?' — '+esc(e.aiH):''}</span>`:''}
+        ${e.a2?`<span class="vmeta">➕ ${esc(aktivitaetenMitStrecken([e.a2], streckenVortag(e)))} (Vortag)${e.ai?' — '+esc(e.ai):''}</span>`:''}
+        ${e.tmH?`<span class="vmeta">💧 ${esc(e.tmH)} (heute)</span>`:''}
+        ${e.tm?`<span class="vmeta">💧 ${esc(e.tm)} (Vortag)</span>`:''}
+        ${e.slH?`<span class="vmeta">😴 ${esc(e.slH)} (heute)</span>`:''}
+        ${e.sl?`<span class="vmeta">😴 ${esc(e.sl)} (Vortag)</span>`:''}
+        ${e.eH?`<span class="vmeta">🍽 ${esc(e.eH)} (heute)</span>`:''}
+        ${e.e?`<span class="vmeta">🍽 ${esc(e.e)} (Vortag)</span>`:''}
+        ${e.n?`<span class="vmeta">📝 ${esc(e.n)}</span>`:''}
+      `;
+}
+function verlaufAktionenHtml(e) {
+  return `<div class="vrow-del">
+        <button class="btn-del btn-edit-blue" onclick="editEintrag('${e.d}')">✏️ Bearbeiten</button>
+        <button class="btn-del" onclick="deleteEintrag('${e.d}')">🗑 Löschen</button>
+      </div>`;
+}
+// Eintrag mit Messung: volle Karte
+function baueVerlaufKarte(e) {
+  return `
+    <div class="vrow">
+      <div class="vrow-top">
+        <span class="vdate">${fd(e.d)}</span>
+        <span class="vha ${haColor(e.h)}">${e.h} mg/dl</span>
+      </div>
+      <div class="vrow-meta">${verlaufMetaHtml(e)}</div>
+      ${verlaufAktionenHtml(e)}
+    </div>`;
+}
+// Eintrag ohne Messung: eine Zeile mit den Aktivitäten; Antippen klappt alle Angaben auf
+function baueVerlaufKompakt(e) {
+  const teile = [];
+  if (alsAktivitaetsListe(e.a).length) teile.push('🏃 ' + aktivitaetenMitStrecken(e.a, streckenHeute(e)));
+  if (e.a2) teile.push('➕ ' + aktivitaetenMitStrecken([e.a2], streckenVortag(e)) + ' (Vortag)');
+  return `<details class="vrow vrow-kompakt"><summary><span class="vdate">${fd(e.d)}</span><span class="vkurz">ohne Messung</span><span class="vzus">${teile.length ? esc(teile.join(' · ')) : '—'}</span></summary>`
+    + `<div class="vrow-meta">${verlaufMetaHtml(e)}</div>${verlaufAktionenHtml(e)}</details>`;
+}
+// absteigend: Einträge, neueste zuerst. filter: 'alle' | 'messung'. anzahl: so viele werden gezeigt.
+function baueVerlaufListe(absteigend, filter, anzahl) {
+  const mitMessung = absteigend.filter(e => e.h != null);
+  const basis = filter === 'messung' ? mitMessung : absteigend;
+  const sichtbar = basis.slice(0, anzahl);
+  const knopf = (f, text) => '<button class="btn-reset' + (filter === f ? ' aktiv' : '') + '" onclick="setzeVerlaufFilter(\'' + f + '\')">' + text + '</button>';
+  let h = '<div class="verlauf-leiste">' + knopf('alle', 'Alle (' + absteigend.length + ')') + knopf('messung', 'Nur mit Messung (' + mitMessung.length + ')') + '</div>';
+  if (!sichtbar.length) h += '<div class="empty-state">Keine Einträge mit Messung.</div>';
+  h += sichtbar.map(e => e.h != null ? baueVerlaufKarte(e) : baueVerlaufKompakt(e)).join('');
+  if (basis.length > sichtbar.length) {
+    const rest = basis.length - sichtbar.length;
+    h += '<div class="verlauf-mehr">' + sichtbar.length + ' von ' + basis.length + ' angezeigt<br><button class="btn-reset" onclick="zeigeMehrVerlauf()">' + Math.min(VERLAUF_SEITE, rest) + ' weitere anzeigen</button></div>';
+  }
+  return { html: h, gesamt: basis.length, sichtbar: sichtbar.length };
+}
+function setzeVerlaufFilter(f) {
+  verlaufFilter = f === 'messung' ? 'messung' : 'alle';
+  verlaufAnzahl = VERLAUF_SEITE;
+  safeSet('sg-verlauf-filter', verlaufFilter);
+  renderProto();
+}
+function zeigeMehrVerlauf() {
+  verlaufAnzahl += VERLAUF_SEITE;
+  renderProto();
+}
+
 function renderProto() {
   renderVerlaufStatus();
   const list = document.getElementById('proto-list');
@@ -1374,31 +1457,7 @@ function renderProto() {
     document.getElementById('s-ziel-prozent').className = 'sv-sub '+(ziel/vals.length>=0.6?'good':'warn');
   }
 
-  list.innerHTML = [...DATA].reverse().map(e=>`
-    <div class="vrow">
-      <div class="vrow-top">
-        <span class="vdate">${fd(e.d)}</span>
-        ${e.h!=null ? `<span class="vha ${haColor(e.h)}">${e.h} mg/dl</span>` : `<span class="vha opacity-60">Nicht gemessen</span>`}
-      </div>
-      <div class="vrow-meta">
-        ${e.s&&e.di?`<span class="vmeta">🫀 ${esc(e.s)}/${esc(e.di)}</span>`:''}
-        ${e.p?`<span class="vmeta">💓 ${esc(e.p)} bpm</span>`:''}
-        ${e.kg!=null?`<span class="vmeta">⚖️ ${e.kg} kg</span>`:''}
-        ${alsAktivitaetsListe(e.a).length?`<span class="vmeta">🏃 ${esc(aktivitaetenMitStrecken(e.a, streckenHeute(e)))} (heute)${e.aiH?' — '+esc(e.aiH):''}</span>`:''}
-        ${e.a2?`<span class="vmeta">➕ ${esc(aktivitaetenMitStrecken([e.a2], streckenVortag(e)))} (Vortag)${e.ai?' — '+esc(e.ai):''}</span>`:''}
-        ${e.tmH?`<span class="vmeta">💧 ${esc(e.tmH)} (heute)</span>`:''}
-        ${e.tm?`<span class="vmeta">💧 ${esc(e.tm)} (Vortag)</span>`:''}
-        ${e.slH?`<span class="vmeta">😴 ${esc(e.slH)} (heute)</span>`:''}
-        ${e.sl?`<span class="vmeta">😴 ${esc(e.sl)} (Vortag)</span>`:''}
-        ${e.eH?`<span class="vmeta">🍽 ${esc(e.eH)} (heute)</span>`:''}
-        ${e.e?`<span class="vmeta">🍽 ${esc(e.e)} (Vortag)</span>`:''}
-        ${e.n?`<span class="vmeta">📝 ${esc(e.n)}</span>`:''}
-      </div>
-      <div class="vrow-del">
-        <button class="btn-del btn-edit-blue" onclick="editEintrag('${e.d}')">✏️ Bearbeiten</button>
-        <button class="btn-del" onclick="deleteEintrag('${e.d}')">🗑 Löschen</button>
-      </div>
-    </div>`).join('');
+  list.innerHTML = baueVerlaufListe([...DATA].sort((a, b) => b.d.localeCompare(a.d)), verlaufFilter, verlaufAnzahl).html;
 }
 
 function naechsterTag(d) {
@@ -1447,18 +1506,18 @@ function berechneSicherungsStatus(jetzt) {
     neueTage: DATA.filter(e => e.d > datum).length   // Tage, die seit der Sicherung dazugekommen sind
   };
 }
-// Fehlende Tage und Einträge ohne Harnsäure in den letzten Tagen. `heute` ist nur für Tests überschreibbar.
+// Fehlende Tage und letzte Messung. `heute` ist nur für Tests überschreibbar. Einträge ohne Harnsäurewert sind KEINE Lücke:
+// Harnsäure wird bewusst nicht täglich gemessen (Kosten).
 function berechneLuecken(heute) {
   heute = heute || heuteLokal();
   if (!DATA.length) return null;
   const vorhanden = new Set(DATA.map(e => e.d));
   const datenSortiert = [...vorhanden].sort();
   const erstes = datenSortiert[0], letztes = datenSortiert[datenSortiert.length-1];
+  const letzteMessung = [...DATA].filter(e => e.h != null).sort((a,b) => a.d.localeCompare(b.d)).pop();
   const fehlend = [];
   let tag = vorherigerTag(heute);
-  let fensterStart = heute;
   for (let k = 0; k < LUECKEN_FENSTER_TAGE; k++) {
-    fensterStart = tag;
     if (tag >= erstes && !vorhanden.has(tag)) fehlend.push(tag);   // vor dem allerersten Eintrag zählt nichts als Lücke
     tag = vorherigerTag(tag);
   }
@@ -1467,7 +1526,7 @@ function berechneLuecken(heute) {
     letzter: letztes,
     tageSeitLetztem: Math.max(0, tageZwischen(letztes, heute)),
     fehlend: fehlend.reverse(),   // älteste zuerst
-    ohneHs: DATA.filter(e => e.h == null && e.d >= fensterStart && e.d < heute).map(e => e.d).sort()
+    letzteMessung: letzteMessung ? { d: letzteMessung.d, h: letzteMessung.h, tage: Math.max(0, tageZwischen(letzteMessung.d, heute)) } : null
   };
 }
 function springeZuDatum(d) {
@@ -1486,9 +1545,14 @@ function renderVerlaufStatus() {
   let h = '';
   if (l.heuteEingetragen) h += '<div>✅ Für heute ist schon ein Eintrag da.</div>';
   else h += '<div>Letzter Eintrag: ' + (l.tageSeitLetztem === 1 ? 'gestern' : 'vor ' + l.tageSeitLetztem + ' Tagen') + ' (' + esc(fd(l.letzter)) + ')</div>';
-  if (l.fehlend.length) h += '<div class="mt-4">⚠️ Ohne Eintrag in den letzten ' + LUECKEN_FENSTER_TAGE + ' Tagen: ' + l.fehlend.length + ' — antippen zum Nachtragen:</div>' + chips(l.fehlend, 'springeZuDatum');
-  else h += '<div class="mt-4">✅ Keine fehlenden Tage in den letzten ' + LUECKEN_FENSTER_TAGE + '.</div>';
-  if (l.ohneHs.length) h += '<div class="mt-4">Ohne Harnsäurewert: ' + l.ohneHs.length + ' — antippen zum Bearbeiten:</div>' + chips(l.ohneHs, 'editEintrag');
+  if (l.letzteMessung) {
+    const m = l.letzteMessung;
+    h += '<div>Letzte Messung: ' + (m.tage === 0 ? 'heute' : m.tage === 1 ? 'gestern' : 'vor ' + m.tage + ' Tagen') + ' (' + m.h.toFixed(1).replace('.', ',') + ' mg/dl, ' + esc(fd(m.d)) + ')</div>';
+  } else {
+    h += '<div>Noch keine Harnsäure-Messung eingetragen.</div>';
+  }
+  // Fehlende Tage nur auf Wunsch (eingeklappt): wer nicht misst, legt oft auch keinen Eintrag an
+  if (l.fehlend.length) h += '<details class="luecken mt-4"><summary>Fehlende Tage anzeigen (' + l.fehlend.length + ')</summary><div class="mt-4">Ohne Eintrag in den letzten ' + LUECKEN_FENSTER_TAGE + ' Tagen — antippen zum Nachtragen:</div>' + chips(l.fehlend, 'springeZuDatum') + '</details>';
   if (s.status === 'nie') h += '<div class="mt-4">⚠️ Noch keine Vollsicherung erstellt — deine Einträge liegen nur in diesem Browser (Tab „Sicherung“).</div>';
   else if (s.status === 'alt') h += '<div class="mt-4">⚠️ Letzte Vollsicherung vor ' + s.tage + ' Tagen' + (s.neueTage ? ' (seitdem ' + s.neueTage + ' neue Tage)' : '') + ' — bitte neu sichern (Tab „Sicherung“).</div>';
   el.innerHTML = h;
@@ -2939,11 +3003,10 @@ function baueClaudeExport(modus) {
     ? 'Kurzfassung — Tagesprotokolle nur die letzten ' + EXPORT_KURZ_TAGE + ' Tage, lange Listen gekürzt. Alle Daten: Button „Claude-Auswertung vollständig“ oder die JSON-Sicherung anhängen.'
     : 'vollständig') + '\n';
   txt += 'Vollständigkeit: Der Export endet mit der Zeile „## ENDE DES EXPORTS“. Fehlt sie, wurde der Text beim Einfügen abgeschnitten.\n';
-  txt += 'Lesehilfe: Harnsäure wird morgens nüchtern gemessen. Spalten mit „heute“ beschreiben den Tag des Datums und wirken auf den Harnsäurewert des FOLGETAGS; Spalten mit „Vortag“ beschreiben den Vortag des Datums und wirken auf den Harnsäurewert DIESES Datums. „—“ = nicht erfasst.\n\n';
+  txt += 'Lesehilfe: Harnsäure wird morgens nüchtern gemessen. Spalten mit „heute“ beschreiben den Tag des Datums und wirken auf den Harnsäurewert des FOLGETAGS; Spalten mit „Vortag“ beschreiben den Vortag des Datums und wirken auf den Harnsäurewert DIESES Datums. „—“ = nicht erfasst. Harnsäure wird bewusst nicht täglich gemessen (Kosten): Tage ohne Messwert oder ohne Eintrag sind normal und KEINE Datenlücke.\n\n';
 
   txt += `## Zusammenfassung\n- Einträge: ${sortiert.length}\n- Zeitraum: ${sortiert[0].d} bis ${sortiert[sortiert.length-1].d}\n`;
-  txt += `- Kalendertage im Zeitraum: ${dl.kalendertage} · Tage ohne Eintrag: ${dl.ohneEintrag}\n`;
-  txt += `- Einträge ohne Harnsäurewert: ${dl.ohneHs.length}` + (dl.ohneHs.length && dl.ohneHs.length <= 12 ? ' (' + dl.ohneHs.join(', ') + ')' : '') + '\n';
+  txt += `- Kalendertage im Zeitraum: ${dl.kalendertage} · Tage ohne Eintrag: ${dl.ohneEintrag} (an Tagen ohne Messung wird oft kein Eintrag angelegt)\n`;
   txt += `- Blutdruck/Puls zuletzt erfasst am: ${dl.letzterBlutdruck || 'noch nie'}\n`;
   txt += `- Körpergewicht: ${dl.gewichtAnzahl} Einträge` + (dl.letztesGewicht ? `, zuletzt am ${dl.letztesGewicht}` : '') + '\n';
   txt += zusammenfassungZeile + `- Medikament: Allopurinol 150 mg täglich\n\n`;
