@@ -176,6 +176,7 @@ main{max-width:600px;margin:0 auto;padding:0 14px 16px;}
 .chart-legende{font-size:13px;color:var(--muted);margin:8px 0;line-height:1.8;}
 .chart-bereich .btn-reset{font-size:13px;padding:6px 14px;}
 #aw-chart .svg-chart{max-width:560px;display:block;margin:0 auto;}
+#aw-chart svg.svg-chart{touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;}
 #chart-detail{font-size:14px;line-height:1.6;}
 .empty-state{text-align:center;padding:40px 20px;color:var(--muted);font-size:14px;}
 
@@ -685,7 +686,7 @@ select.modal-input{cursor:pointer;}
 
 <script>
 // Code-Stand — bei jeder Änderung durch Claude manuell hochzählen/aktualisieren
-const BUILD_VERSION = '2026-12-03 — v72 (Verlauf: Die Liste zeigt die neuesten 30 Einträge mit "30 weitere anzeigen" und Zähler; Umschalter "Alle / Nur mit Messung" (wird gespeichert); Einträge ohne Harnsäure-Messung erscheinen als kompakte Zeile mit Aktivitäten und lassen sich antippen zum Aufklappen. Hinweisfeld: kein Hinweis mehr auf fehlende Harnsäure-Werte, stattdessen neutral "Letzte Messung: vor N Tagen"; fehlende Tage nur eingeklappt auf Wunsch. Claude-Export: erklärt ausdrücklich, dass nicht täglich gemessen wird und das keine Datenlücke ist)';
+const BUILD_VERSION = '2026-12-12 — v73 (Harnsäure-Verlauf: Mit dem Finger über das Diagramm wischen wählt laufend den nächsten Messpunkt, das Detailfeld wechselt mit, eine senkrechte Linie zeigt die Position. Mit der Maus genügt das Darüberfahren. Senkrechtes Scrollen der Seite bleibt möglich; Antippen eines Punkts funktioniert weiter)';
 document.getElementById('build-info').textContent = BUILD_VERSION;
 renderLastImport();
 
@@ -1764,6 +1765,9 @@ async function deleteNieren(id) {
 // Zeitauswahl und Antippen eines Punktes für Details.
 let chartBereichTage = (() => { const v = safeParse('sg-chart-bereich', 90); return (v === 30 || v === 90 || v === 0) ? v : 90; })();
 let chartSerie = [];   // die aktuell gezeichneten Messungen (für das Antippen)
+let chartPunkte = [];  // Positionen der gezeichneten Punkte in Diagramm-Koordinaten (für das Wischen)
+let chartBreite = 360;  // Breite des Diagramms in diesen Koordinaten
+let chartIndex = -1;    // zuletzt gewählter Punkt
 
 function segmentiereNachLuecke(liste, maxLuckeTage) {
   const segmente = []; let aktuell = [];
@@ -1866,6 +1870,7 @@ function baueVerlaufChart(gemessene, bereichTage, trainingsTage) {
     const tx = x(d);
     s += '<path class="ct" d="M' + tx.toFixed(1) + ',' + (H-B-1) + ' l-4.5,-8 l9,0 z" fill="var(--text)" fill-opacity="0.75"/>';
   });
+  s += '<line id="chart-cursor" x1="0" y1="' + T + '" x2="0" y2="' + (H-B) + '" stroke="var(--text)" stroke-opacity="0.55" stroke-width="1" style="display:none" pointer-events="none"/>';
   // Messpunkte, Farbe nach Zone
   serie.forEach((e, i) => {
     s += '<circle class="cp" id="cp-' + i + '" cx="' + x(e.d).toFixed(1) + '" cy="' + y(e.h).toFixed(1) + '" r="4" fill="' + farbe(e.h) + '"/>';
@@ -1883,7 +1888,7 @@ function baueVerlaufChart(gemessene, bereichTage, trainingsTage) {
   s += '</svg>';
 
   const punkte = serie.map(e => ({ d: e.d, h: e.h, x: x(e.d), y: y(e.h) }));
-  return { svg: s, serie, punkte, lo, hi, avgAnzahl: avgPunkte.length, trainingsMarken: sichtbareTrainings.length, tickX, tickAnzahl: ticks.length, labels, yZiel: y(HS_ZIEL), ySaettigung: y(HS_SAETTIGUNG) };
+  return { svg: s, serie, punkte, lo, hi, avgAnzahl: avgPunkte.length, trainingsMarken: sichtbareTrainings.length, tickX, tickAnzahl: ticks.length, labels, breite: W, yZiel: y(HS_ZIEL), ySaettigung: y(HS_SAETTIGUNG) };
 }
 
 function renderVerlaufChart() {
@@ -1892,12 +1897,37 @@ function renderVerlaufChart() {
   const gemessene = DATA.filter(e => e.h != null);
   if (!gemessene.length) return;   // den Leerzustand setzt renderAnalyse
   const c = baueVerlaufChart(gemessene, chartBereichTage, berechneTrainingsereignisse().map(e => e.datum));
-  chartSerie = c.serie;
+  chartSerie = c.serie; chartPunkte = c.punkte; chartBreite = c.breite; chartIndex = -1;
   const knopf = (t, text) => '<button class="btn-reset' + (chartBereichTage === t ? ' aktiv' : '') + '" onclick="setzeChartBereich(' + t + ')">' + text + '</button>';
   el.innerHTML = '<div class="chart-bereich">' + knopf(30, '30 Tage') + knopf(90, '90 Tage') + knopf(0, 'Alles') + '</div>'
     + c.svg
     + '<div class="chart-legende"><span style="color:var(--good)">●</span> ≤ 6,0 (Ziel) &nbsp;<span style="color:var(--warn)">●</span> 6,1–6,7 &nbsp;<span style="color:var(--bad)">●</span> ≥ 6,8 (Sättigungsgrenze: ab hier können Harnsäure-Kristalle ausfallen) &nbsp;·&nbsp; <span style="color:var(--a)">━</span> Ø der letzten 14 Tage &nbsp;·&nbsp; ▲ Messung nach Training &nbsp;·&nbsp; Lücken über 3 Tage ohne Linie</div>'
-    + '<div class="tip-box" id="chart-detail">Punkt antippen für Details.</div>';
+    + '<div class="tip-box" id="chart-detail">Mit dem Finger über das Diagramm wischen oder einen Punkt antippen.</div>';
+  verbindeChartWischen();
+}
+
+// Index des Messpunkts, dessen x-Position (Diagramm-Koordinaten) am nächsten liegt
+function naechsterPunktIndex(punkte, x) {
+  let best = -1, abstand = Infinity;
+  punkte.forEach((p, i) => { const d = Math.abs(p.x - x); if (d < abstand) { abstand = d; best = i; } });
+  return best;
+}
+function chartPunktUnterFinger(clientX, svg) {
+  const r = svg.getBoundingClientRect();
+  if (!r || !r.width) return -1;
+  return naechsterPunktIndex(chartPunkte, (clientX - r.left) / r.width * chartBreite);
+}
+// Wischen: Finger (oder gedrückte Maus) über das Diagramm bewegen wählt laufend den nächsten Punkt;
+// mit der Maus genügt das Darüberfahren. Senkrechtes Scrollen der Seite bleibt möglich (touch-action: pan-y).
+function verbindeChartWischen() {
+  const svg = document.querySelector('#aw-chart svg.svg-chart');
+  if (!svg) return;
+  let aktiv = false;
+  const waehle = ev => { const i = chartPunktUnterFinger(ev.clientX, svg); if (i >= 0 && i !== chartIndex) zeigeChartPunkt(i); };
+  svg.addEventListener('pointerdown', ev => { aktiv = true; waehle(ev); try { svg.setPointerCapture(ev.pointerId); } catch (e) {} });
+  svg.addEventListener('pointermove', ev => { if (aktiv || ev.pointerType === 'mouse') waehle(ev); });
+  svg.addEventListener('pointerup', () => { aktiv = false; });
+  svg.addEventListener('pointercancel', () => { aktiv = false; });
 }
 
 function setzeChartBereich(tage) {
@@ -1910,6 +1940,9 @@ function zeigeChartPunkt(i) {
   const e = chartSerie[i];
   const el = document.getElementById('chart-detail');
   if (!e || !el) return;
+  chartIndex = i;
+  const cursor = document.getElementById('chart-cursor'), pt = chartPunkte[i];
+  if (cursor && pt) { cursor.setAttribute('x1', pt.x.toFixed(1)); cursor.setAttribute('x2', pt.x.toFixed(1)); cursor.style.display = ''; }
   document.querySelectorAll('#aw-chart circle.cp').forEach(k => { k.removeAttribute('stroke'); k.removeAttribute('stroke-width'); });
   const punkt = document.getElementById('cp-' + i);
   if (punkt) { punkt.setAttribute('stroke', 'var(--text)'); punkt.setAttribute('stroke-width', '2'); }
